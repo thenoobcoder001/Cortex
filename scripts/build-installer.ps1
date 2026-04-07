@@ -3,14 +3,20 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
-Set-Location $PSScriptRoot
+$repoRoot = Split-Path -Parent $PSScriptRoot
+$buildScript = Join-Path $PSScriptRoot "build-tui.ps1"
+$installerSpec = Join-Path $repoRoot "packaging\\inno\\installer.iss"
+$distExe = Join-Path $repoRoot "out\\dist\\gpt-tui.exe"
+$installerOut = Join-Path $repoRoot "out\\installer"
 
-if (-not (Test-Path ".\\dist\\gpt-tui.exe")) {
+Set-Location $repoRoot
+
+if (-not (Test-Path $distExe)) {
     Write-Host "Packaged exe not found, building it first..."
     if ($Clean) {
-        powershell -ExecutionPolicy Bypass -File ".\\build.ps1" -Clean
+        powershell -ExecutionPolicy Bypass -File $buildScript -Clean
     } else {
-        powershell -ExecutionPolicy Bypass -File ".\\build.ps1"
+        powershell -ExecutionPolicy Bypass -File $buildScript
     }
 }
 
@@ -42,16 +48,16 @@ if (-not $iscc) {
 Inno Setup compiler not found.
 Install Inno Setup 6 from: https://jrsoftware.org/isdl.php
 Then run:
-  powershell -ExecutionPolicy Bypass -File .\build-installer.ps1
+  powershell -ExecutionPolicy Bypass -File .\scripts\build-installer.ps1
 "@
 }
 
-if ($Clean -and (Test-Path ".\\installer")) {
-    Remove-Item ".\\installer" -Recurse -Force
+if ($Clean -and (Test-Path $installerOut)) {
+    Remove-Item $installerOut -Recurse -Force
 }
 
-& $iscc ".\\installer.iss"
+& $iscc $installerSpec
 
 Write-Host ""
 Write-Host "Installer build complete."
-Write-Host "Output: $PSScriptRoot\\installer\\gpt-tui-setup.exe"
+Write-Host "Output: $installerOut\\gpt-tui-setup.exe"
