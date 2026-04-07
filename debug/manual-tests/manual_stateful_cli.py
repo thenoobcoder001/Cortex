@@ -20,8 +20,11 @@ def test_state():
         final_text = provider.chat_completion_stream_raw(messages, "gemini-cli:auto", on_output=lambda x: sys.stdout.write(x))
         print("\n\n--- FINAL OUTPUT ---")
         print(final_text)
+        return True
     except Exception as e:
         print(f"\nERROR: {e}")
+        return False
 
 if __name__ == "__main__":
-    test_state()
+    ok = test_state()
+    raise SystemExit(0 if ok else 1)

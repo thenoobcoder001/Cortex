@@ -1,15 +1,20 @@
 # -*- mode: python ; coding: utf-8 -*-
+from pathlib import Path
+from PyInstaller.utils.hooks import collect_data_files
 from PyInstaller.utils.hooks import collect_submodules
 
+datas = []
 hiddenimports = []
-hiddenimports += collect_submodules("uvicorn")
+datas += collect_data_files('rich')
+hiddenimports += collect_submodules('rich._unicode_data')
+repo_root = Path(__file__).resolve().parents[2]
 
 
 a = Analysis(
-    ["desktop_backend.py"],
-    pathex=[],
+    [str(repo_root / 'app.py')],
+    pathex=[str(repo_root)],
     binaries=[],
-    datas=[],
+    datas=datas,
     hiddenimports=hiddenimports,
     hookspath=[],
     hooksconfig={},
@@ -26,7 +31,7 @@ exe = EXE(
     a.binaries,
     a.datas,
     [],
-    name="gpt-tui-backend",
+    name='gpt-tui',
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,

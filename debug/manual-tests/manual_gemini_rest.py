@@ -6,7 +6,10 @@ from pathlib import Path
 
 # Minimal GeminiProvider test using urllib (no external dependencies)
 def test_gemini_rest():
-    api_key = "REMOVED_API_KEY" # From your .env
+    api_key = os.getenv("GEMINI_API_KEY", "").strip()
+    if not api_key:
+        print("\nREST API Error: GEMINI_API_KEY is not set")
+        return False
     model = "gemini-2.0-flash"
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
     
@@ -33,4 +36,5 @@ def test_gemini_rest():
         return False
 
 if __name__ == "__main__":
-    test_gemini_rest()
+    ok = test_gemini_rest()
+    raise SystemExit(0 if ok else 1)
