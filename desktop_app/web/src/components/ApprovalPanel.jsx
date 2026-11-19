@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { AlertTriangle, Check, CheckCheck, FilePen, ShieldAlert, Terminal, X } from "lucide-react";
+import { displayCommand } from "../app/auditActions.js";
 
 const KIND_LABELS = {
   command: "Run a command",
@@ -14,6 +15,8 @@ function ApprovalCard({ approval, answering, onRespond }) {
   const [showDiff, setShowDiff] = useState(true);
   const Icon = approval.risk ? AlertTriangle : approval.kind === "command" ? Terminal : approval.kind === "file_change" ? FilePen : ShieldAlert;
   const busy = Boolean(answering);
+  // Show the command the agent means to run; the exact line stays in view below it.
+  const command = approval.command ? displayCommand(approval.command) : null;
 
   return (
     <div
@@ -29,7 +32,13 @@ function ApprovalCard({ approval, answering, onRespond }) {
         {approval.toolName && <span className="approval-card-tool">{approval.toolName}</span>}
       </div>
       {approval.risk && <div className="approval-card-risk">{approval.risk}</div>}
-      {approval.command && <pre className="approval-card-command">{approval.command}</pre>}
+      {command && <pre className="approval-card-command">{command.text}</pre>}
+      {command && command.raw !== command.text && (
+        <div className="approval-card-raw">
+          <span>Runs in {command.shell} as</span>
+          <code>{command.raw}</code>
+        </div>
+      )}
       {approval.path && <div className="approval-card-path" title={approval.path}>{approval.path}</div>}
       {approval.reason && <div className="approval-card-reason">{approval.reason}</div>}
       {approval.diff && (

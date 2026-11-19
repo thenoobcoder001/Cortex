@@ -69,11 +69,20 @@ export function middleTruncate(text, max = 72) {
 //   "C:\...\powershell.exe" -Command 'npm test'
 // and elsewhere  /bin/bash -lc 'ls'. The page shows the command the agent
 // meant (`text`) and names the shell; the recorded line stays available.
-// Mirrors unwrapShell() in backend/activity.js.
+// Like unwrapShell() in backend/activity.js, but stricter: the program must be
+// named exactly like the shell (so "not-powershell.exe" is shown as recorded)
+// and only the plain "run this" flags are stripped.
+function shellWrapper(names, flags) {
+  const program = `(?:${names})(?:\\.exe)?`;
+  // "C:\Program Files\PowerShell\7\pwsh.exe" (quoted, spaces allowed) or /bin/bash (bare).
+  const executable = `(?:"(?:[^"]*[\\\\/])?${program}"|(?:[^"\\s]*[\\\\/])?${program})`;
+  return new RegExp(`^${executable}\\s+${flags}\\s+([\\s\\S]+)$`, "i");
+}
+
 const SHELL_WRAPPERS = [
-  { shell: "PowerShell", pattern: /^"?[^"\s]*?(?:powershell|pwsh)(?:\.exe)?"?\s+(?:-NoProfile\s+)?-Command\s+([\s\S]+)$/i },
-  { shell: "bash", pattern: /^"?[^"\s]*?(?:bash|sh|zsh)(?:\.exe)?"?\s+-l?c\s+([\s\S]+)$/i },
-  { shell: "cmd", pattern: /^"?[^"\s]*?cmd(?:\.exe)?"?\s+\/[cC]\s+([\s\S]+)$/ },
+  { shell: "PowerShell", pattern: shellWrapper("powershell|pwsh", "(?:-NoProfile\\s+)?-Command") },
+  { shell: "bash", pattern: shellWrapper("bash|sh|zsh", "-l?c") },
+  { shell: "cmd", pattern: shellWrapper("cmd", "\\/c") },
 ];
 
 export function displayCommand(command) {

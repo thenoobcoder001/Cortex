@@ -84,6 +84,20 @@ test("displayCommand shows the command inside a shell wrapper and keeps the reco
   );
   assert.deepEqual(displayCommand("/bin/bash -lc 'ls -la'"), { text: "ls -la", shell: "bash", raw: "/bin/bash -lc 'ls -la'" });
   assert.equal(displayCommand("cmd.exe /c dir").shell, "cmd");
+  // A quoted path with spaces is still recognised.
+  assert.deepEqual(
+    displayCommand(String.raw`"C:\Program Files\PowerShell\7\pwsh.exe" -Command 'git status'`),
+    { text: "git status", shell: "PowerShell", raw: String.raw`"C:\Program Files\PowerShell\7\pwsh.exe" -Command 'git status'` },
+  );
+  // Only a program named exactly like the shell counts, and only the plain
+  // "run this" flags: anything else is shown as recorded.
+  for (const recorded of [
+    String.raw`"C:\Temp\not-powershell.exe" -Command 'npm test'`,
+    "powershell -ExecutionPolicy Bypass -Command 'npm test'",
+    "mybash -c 'ls'",
+  ]) {
+    assert.deepEqual(displayCommand(recorded), { text: recorded, shell: "", raw: recorded });
+  }
   // A plain command is shown as recorded.
   assert.deepEqual(displayCommand("git status"), { text: "git status", shell: "", raw: "git status" });
   assert.deepEqual(displayCommand(null), { text: "", shell: "", raw: "" });

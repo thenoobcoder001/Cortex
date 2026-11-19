@@ -3799,3 +3799,25 @@ button:disabled {
     display: none;
   }
 }
+
+/* The exact command line, under the readable one. Always visible: an
+   approval must never hide what will run. */
+.approval-card-raw {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  color: var(--text-faint);
+  font-size: 11px;
+}
+
+.approval-card-raw code {
+  font-family: var(--font-mono);
+  color: var(--text-muted);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.approval-card-command {
+  font-size: 13px;
+  color: var(--text);
+}
