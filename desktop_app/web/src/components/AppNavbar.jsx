@@ -14,7 +14,8 @@ import { EXTERNAL_EDITOR_OPTIONS } from "../app/constants.js";
 import { projectLabel } from "../app/utils.js";
 import EditorIcon from "./EditorIcon.jsx";
 
-// Top bar: sidebar toggle, chat switcher, model/provider badges, and the Terminal / Open in / Audit / Settings / New chat actions.
+// Top bar: sidebar toggle, chat switcher, project name, and the Terminal / Open in / Audit / Settings / New chat actions.
+// The provider and model are shown on the composer's model button, so they are not repeated here.
 export default function AppNavbar({
   snapshot,
   activeModelId,
@@ -62,6 +63,8 @@ export default function AppNavbar({
           </button>
           <select
             className="header-thread-select"
+            title="Switch chat"
+            aria-label="Switch chat"
             value={snapshot.config.activeChatId || ""}
             onChange={(event) => {
               if (event.target.value) {
@@ -76,9 +79,7 @@ export default function AppNavbar({
               </option>
             ))}
           </select>
-          <span className="project-badge">{projectLabel(snapshot.config.repoRoot)}</span>
-          <span className="provider-badge">{snapshot.providerName}</span>
-          <span className="model-badge" title={activeModelId}>{activeModelShort}</span>
+          <span className="project-badge" title={snapshot.config.repoRoot}>{projectLabel(snapshot.config.repoRoot)}</span>
 
           <div className="header-info-wrap" onClick={(event) => event.stopPropagation()}>
             <button

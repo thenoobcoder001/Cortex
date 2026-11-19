@@ -1234,7 +1234,10 @@ button:disabled {
   border-radius: 6px;
   transition: background 0.2s;
   min-width: 0;
-  max-width: min(36vw, 360px);
+  max-width: min(44vw, 520px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .header-thread-select:hover {
