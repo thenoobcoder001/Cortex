@@ -7,7 +7,13 @@ async function handle(ctx) {
   const lite = !isLocal;
 
   if (method === "GET" && pathname === "/api/chats") {
-    reply(200, { chats: service.listChats(url.searchParams.get("repoRoot")) });
+    // `limit` returns only the most recently used chats (the list is newest
+    // first), so a phone on a slow link need not fetch a long history.
+    // `total` says how many there are in all.
+    const all = service.listChats(url.searchParams.get("repoRoot"));
+    const limit = Math.floor(Number(url.searchParams.get("limit")));
+    const chats = Number.isFinite(limit) && limit > 0 ? all.slice(0, limit) : all;
+    reply(200, { chats, total: all.length });
     return true;
   }
 

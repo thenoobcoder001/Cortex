@@ -612,6 +612,29 @@ test("chat messages endpoint returns paginated chat history", async () => {
   }
 });
 
+test("chat list endpoint returns only the most recent chats when given a limit", async () => {
+  const repoRoot = makeTempRepo();
+  const service = createService(repoRoot);
+  const ids = ["first", "second", "third"].map((text) => service.chatStore.createChat([{ role: "user", content: text }], { model: "codex:gpt-5.4" }));
+  // Listing is newest first; make the order certain regardless of clock resolution.
+  const index = service.chatStore.loadIndex();
+  ids.forEach((id, position) => { index.find((item) => item.chat_id === id).updated_at = `2026-11-19T10:00:0${position}`; });
+  service.chatStore.saveIndex(index);
+  const backend = await startBackendServer({ host: "127.0.0.1", port: 8894, service });
+
+  try {
+    const base = `http://127.0.0.1:8894/api/chats?repoRoot=${encodeURIComponent(repoRoot)}`;
+    const limited = await (await fetch(`${base}&limit=2`)).json();
+    assert.deepEqual(limited.chats.map((chat) => chat.chatId), [ids[2], ids[1]]);
+    assert.equal(limited.total, 3);
+    // No limit (or a bad one) still returns everything.
+    assert.equal((await (await fetch(base)).json()).chats.length, 3);
+    assert.equal((await (await fetch(`${base}&limit=abc`)).json()).chats.length, 3);
+  } finally {
+    await backend.close();
+  }
+});
+
 test("claude provider connection test reports success", async () => {
   const repoRoot = makeTempRepo();
   const service = createService(repoRoot, {
