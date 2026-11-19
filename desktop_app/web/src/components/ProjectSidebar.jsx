@@ -1,4 +1,5 @@
 import { AlertCircle, Check, ChevronRight, Folder, MoreHorizontal, Pencil, ShieldAlert, SquarePen, Trash2, X } from "lucide-react";
+import { parseBackendTime, relativeTime } from "../app/time.js";
 import { normalizeProject } from "../app/utils.js";
 
 // Left sidebar listing saved projects and, for each expanded one, its chats (with inline rename and delete).
@@ -110,6 +111,8 @@ export default function ProjectSidebar({
                       runningChatIds.includes(chat.chatId) || sendingChatIds.includes(chat.chatId);
                     const showInterrupted = Boolean(chat.interrupted) && !showChatLoading;
                     const waitingForApproval = waitingChatIds.includes(chat.chatId);
+                    // A running or waiting chat shows its indicator instead of a time.
+                    const chatTime = showChatLoading || waitingForApproval || showInterrupted ? "" : relativeTime(chat.updatedAt);
                     const normalizedProjectPath = normalizeProject(project.path);
                     const isRenaming =
                       renamingChat?.chatId === chat.chatId &&
@@ -183,6 +186,15 @@ export default function ProjectSidebar({
                               >
                                 <AlertCircle size={14} />
                               </span>
+                            )}
+                            {chatTime && (
+                              <time
+                                className="chat-time"
+                                dateTime={chat.updatedAt}
+                                title={`Last activity ${parseBackendTime(chat.updatedAt)?.toLocaleString() || ""}`}
+                              >
+                                {chatTime}
+                              </time>
                             )}
                           </>
                         )}

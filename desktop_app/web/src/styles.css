@@ -3759,3 +3759,43 @@ button:disabled {
 .provider-status--signin .provider-status-dot {
   background: #f2c36c;
 }
+
+/* -- Sidebar chat rows: the title gets the whole row; the time gives way
+      to Rename / Delete while the row is hovered or focused. -- */
+.chat-time {
+  flex: none;
+  margin-right: 6px;
+  color: var(--text-faint);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.chat-sidebar-row .chat-rename-btn,
+.chat-sidebar-row .chat-delete-btn {
+  display: none;
+}
+
+.chat-sidebar-row:hover .chat-rename-btn,
+.chat-sidebar-row:hover .chat-delete-btn,
+.chat-sidebar-row:focus-within .chat-rename-btn,
+.chat-sidebar-row:focus-within .chat-delete-btn {
+  display: inline-flex;
+  opacity: 1;
+}
+
+.chat-sidebar-row:hover .chat-time,
+.chat-sidebar-row:focus-within .chat-time {
+  display: none;
+}
+
+@media (hover: none) {
+  .chat-sidebar-row .chat-rename-btn,
+  .chat-sidebar-row .chat-delete-btn {
+    display: inline-flex;
+    opacity: 1;
+  }
+
+  .chat-sidebar-row .chat-time {
+    display: none;
+  }
+}
