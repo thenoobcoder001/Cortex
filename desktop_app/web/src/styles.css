@@ -2967,8 +2967,13 @@ button:disabled {
   font-size: 13px;
 }
 
-.field input,
-.field select {
+/* Text boxes are plain; only dropdowns carry the chevron. */
+.field input {
+  padding: 12px 14px;
+}
+
+.field select,
+.setting-row select {
   appearance: none;
   -webkit-appearance: none;
   -moz-appearance: none;
@@ -2979,7 +2984,8 @@ button:disabled {
   background-size: 16px 16px;
 }
 
-:root[data-theme="light"] .field select {
+:root[data-theme="light"] .field select,
+:root[data-theme="light"] .setting-row select {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23566070' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
 }
 
@@ -3665,4 +3671,91 @@ button:disabled {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+}
+
+/* -- Settings rows: what it is on the left, the control on the right -- */
+.setting-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 14px 0;
+  border-top: 1px solid var(--border);
+}
+
+.settings-block-title + .setting-row {
+  border-top: none;
+  padding-top: 4px;
+}
+
+.setting-row-text {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.setting-row-label {
+  color: var(--text);
+  font-size: 14px;
+}
+
+.setting-row-hint {
+  color: var(--text-muted);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.setting-row select {
+  flex: 0 0 auto;
+  min-width: 190px;
+  padding-top: 9px;
+  padding-bottom: 9px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background-color: var(--bg-soft);
+  color: var(--text);
+  font: inherit;
+  font-size: 13.5px;
+}
+
+.setting-row select:focus-visible {
+  outline: 2px solid var(--accent-warm);
+  outline-offset: 1px;
+}
+
+@media (max-width: 640px) {
+  .setting-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+}
+
+/* -- Provider status: one line, one colour -- */
+.provider-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.provider-status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--text-faint);
+}
+
+.provider-status--ready {
+  color: var(--success);
+}
+
+.provider-status--ready .provider-status-dot {
+  background: var(--success);
+}
+
+.provider-status--signin .provider-status-dot {
+  background: #f2c36c;
 }

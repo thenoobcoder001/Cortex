@@ -681,7 +681,8 @@ export default function SettingsPage({
   const [localSection, setLocalSection] = useState("general");
   const activeSection = activeSectionProp || localSection;
   const setActiveSection = onSectionChange || setLocalSection;
-  const activeLabel = SETTINGS_NAV.find((item) => item.id === activeSection)?.label ?? "Settings";
+  const activeSectionInfo = SETTINGS_NAV.find((item) => item.id === activeSection);
+  const activeLabel = activeSectionInfo?.label ?? "Settings";
 
   return (
     <div className="settings-screen">
@@ -711,11 +712,13 @@ export default function SettingsPage({
           <header className="settings-content-header">
             <div>
               <div className="settings-title">{activeLabel}</div>
-              <div className="settings-subtitle">Provider access, memory, and workspace behavior</div>
+              <div className="settings-subtitle">{activeSectionInfo?.description || ""}</div>
             </div>
-            <button type="button" className="primary-button" onClick={onSave}>
-              {networkSettingsSaving ? "Saving..." : "Save settings"}
-            </button>
+            {activeSectionInfo?.saves && (
+              <button type="button" className="primary-button" onClick={onSave}>
+                {networkSettingsSaving ? "Saving..." : "Save settings"}
+              </button>
+            )}
           </header>
 
           {error && <div className="error-banner">{error}</div>}
@@ -724,19 +727,24 @@ export default function SettingsPage({
           {activeSection === "general" && (
           <section className="settings-section-card">
             <div className="settings-block-title">Appearance</div>
-            <label className="field">
-              <span>Theme</span>
+            <label className="setting-row">
+              <span className="setting-row-text">
+                <span className="setting-row-label">Theme</span>
+                <span className="setting-row-hint">
+                  {themeMode === "system" ? `Follows your system (${resolvedTheme} right now).` : "Light, dark, or follow your system."}
+                </span>
+              </span>
               <select value={themeMode} onChange={(event) => setThemeMode(event.target.value)}>
                 <option value="system">System</option>
                 <option value="light">Light</option>
                 <option value="dark">Dark</option>
               </select>
             </label>
-            <div className="theme-hint">
-              Applies instantly. Current theme: {resolvedTheme}.
-            </div>
-            <label className="field">
-              <span>Resources panel</span>
+            <label className="setting-row">
+              <span className="setting-row-text">
+                <span className="setting-row-label">Resources panel</span>
+                <span className="setting-row-hint">Show the memory and active-agent dashboard above the conversation.</span>
+              </span>
               <select
                 value={showResourceDashboard ? "shown" : "hidden"}
                 onChange={(event) => setShowResourceDashboard(event.target.value === "shown")}
@@ -745,37 +753,36 @@ export default function SettingsPage({
                 <option value="shown">Shown</option>
               </select>
             </label>
-            <div className="theme-hint">
-              Show the memory and active-agent dashboard above the conversation.
-            </div>
-            <label className="field">
-              <span>Code wrapping</span>
+            <label className="setting-row">
+              <span className="setting-row-text">
+                <span className="setting-row-label">Long lines in code blocks</span>
+                <span className="setting-row-hint">Scroll them sideways, or wrap them to the width of the chat.</span>
+              </span>
               <select
                 value={uiPrefs.codeWrap ? "wrap" : "scroll"}
                 onChange={(event) => updateUiPref({ codeWrap: event.target.value === "wrap" })}
               >
-                <option value="scroll">Scroll long lines</option>
-                <option value="wrap">Wrap to width</option>
+                <option value="scroll">Scroll</option>
+                <option value="wrap">Wrap</option>
               </select>
             </label>
-            <div className="theme-hint">
-              Wrap long lines in code blocks instead of scrolling them sideways.
-            </div>
-            <label className="field">
-              <span>Enter key</span>
+            <label className="setting-row">
+              <span className="setting-row-text">
+                <span className="setting-row-label">Enter key</span>
+                <span className="setting-row-hint">
+                  {uiPrefs.enterToSend
+                    ? "Enter sends. Shift+Enter adds a new line."
+                    : "Enter adds a new line. Ctrl/Cmd+Enter sends."}
+                </span>
+              </span>
               <select
                 value={uiPrefs.enterToSend ? "send" : "newline"}
                 onChange={(event) => updateUiPref({ enterToSend: event.target.value === "send" })}
               >
                 <option value="send">Sends the message</option>
-                <option value="newline">Inserts a newline</option>
+                <option value="newline">Adds a new line</option>
               </select>
             </label>
-            <div className="theme-hint">
-              {uiPrefs.enterToSend
-                ? "Shift+Enter adds a newline."
-                : "Ctrl/Cmd+Enter sends the message."}
-            </div>
             <div className="settings-actions">
               <button type="button" className="secondary-button" onClick={onRestoreDisplayDefaults}>
                 Restore display defaults
@@ -954,11 +961,9 @@ export default function SettingsPage({
               {Object.entries(providers || {}).map(([providerId, provider]) => (
                 <div key={providerId} className="provider-card">
                   <span className="provider-name">{PROVIDER_LABELS[providerId] || providerId}</span>
-                  <span className={provider.available ? "provider-ok" : "provider-muted"}>
-                    {provider.available ? "available" : "missing"}
-                  </span>
-                  <span className={provider.connected ? "provider-ok" : "provider-muted"}>
-                    {provider.connected ? "ready" : "not ready"}
+                  <span className={`provider-status provider-status--${provider.connected ? "ready" : provider.available ? "signin" : "missing"}`}>
+                    <span className="provider-status-dot" aria-hidden="true" />
+                    {provider.connected ? "Ready" : provider.available ? "Installed, not signed in" : "Not installed"}
                   </span>
                   <div className="provider-card-actions">
                     <button
@@ -972,6 +977,11 @@ export default function SettingsPage({
                   </div>
                   {!provider.available && PROVIDER_INSTALL_HINTS[providerId] && (
                     <div className="provider-test-result">{PROVIDER_INSTALL_HINTS[providerId]}</div>
+                  )}
+                  {provider.available && !provider.connected && (
+                    <div className="provider-test-result">
+                      Open a terminal and run the {PROVIDER_LABELS[providerId] || providerId} CLI once to sign in, then press Test connection.
+                    </div>
                   )}
                   {providerTestState[providerId]?.message && (
                     <div

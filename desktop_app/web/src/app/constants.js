@@ -60,18 +60,22 @@ export const PROVIDER_LABELS = {
 };
 
 export const PROVIDER_INSTALL_HINTS = {
+  claude: "Install Claude Code: npm install -g @anthropic-ai/claude-code, then run claude once to sign in.",
+  codex: "Install the Codex CLI: npm install -g @openai/codex, then run codex login.",
+  hermes: "Install the Hermes Agent CLI so that the hermes command is on your PATH, then restart Cortex.",
   antigravity: "Install the Antigravity CLI (agy) from antigravity.google (Windows: winget install Google.AntigravityCLI), then run agy once to sign in.",
 };
 
 // Settings page sections; `icon` is a key into SettingsPage's NAV_ICONS.
 export const SETTINGS_SECTIONS = [
-  { id: "general", label: "General", icon: "sliders" },
-  { id: "workspace", label: "Workspace", icon: "folder" },
-  { id: "memory", label: "Memory", icon: "brain" },
-  { id: "connections", label: "Connections", icon: "link" },
-  { id: "providers", label: "Providers", icon: "bot" },
-  { id: "updates", label: "Updates", icon: "refresh" },
-  { id: "danger", label: "Danger zone", icon: "alert" },
+  // `saves`: the section has fields that only apply after "Save settings".
+  { id: "general", label: "General", icon: "sliders", description: "How Cortex looks and how the composer behaves. Changes apply right away." },
+  { id: "workspace", label: "Workspace", icon: "folder", description: "The project folder and the default prompt mode.", saves: true },
+  { id: "memory", label: "Memory", icon: "brain", description: "Notes the agent always sees, and how much of a chat carries over.", saves: true },
+  { id: "connections", label: "Connections", icon: "link", description: "Reach this desktop from your phone: relay, Tailscale or local network.", saves: true },
+  { id: "providers", label: "Providers", icon: "bot", description: "The coding agents installed on this machine and whether they are signed in." },
+  { id: "updates", label: "Updates", icon: "refresh", description: "The installed version and new releases." },
+  { id: "danger", label: "Danger zone", icon: "alert", description: "Clear cached data or reset Cortex. These cannot be undone." },
 ];
 
 export const FALLBACK_APP_VERSION = "0.0.9";
