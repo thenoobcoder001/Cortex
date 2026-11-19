@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import {
   Ban, Bot, Check, ChevronRight, CircleHelp, FilePen, FileText, FolderOpen, Globe, ListChecks, Loader2, Search,
-  ShieldCheck, SquareTerminal, Wrench, X,
+  ShieldAlert, ShieldCheck, SquareTerminal, Wrench, X,
 } from "lucide-react";
 import { currentStep, formatDuration, summarizeActivity } from "../app/activity.js";
 import "../activity.css";
@@ -18,7 +18,14 @@ const KIND_ICONS = {
   plan: ListChecks,
 };
 
-function StepStatus({ step, live }) {
+function StepStatus({ step, live, waiting = false }) {
+  if (step.status === "running" && live && waiting) {
+    return (
+      <span className="activity-step-status activity-step-status--waiting" title="Answer the request above the message box">
+        <ShieldAlert size={13} aria-hidden="true" />needs approval
+      </span>
+    );
+  }
   if (step.status === "running" && !live) {
     return <span className="activity-step-status" title="The turn was stopped before this step finished"><CircleHelp size={13} aria-hidden="true" />stopped</span>;
   }
@@ -44,7 +51,8 @@ function StepStatus({ step, live }) {
 // current step while it runs, then a collapsed "Worked for 41s · ran 2
 // commands, made 1 edit" summary. Each command links to its audit entry.
 // `stopped`: the user pressed Stop during this turn.
-export default function ActivityLog({ activity, onOpenAudit, stopped = false }) {
+// `waiting`: the agent has asked for approval and is paused until answered.
+export default function ActivityLog({ activity, onOpenAudit, stopped = false, waiting = false }) {
   const steps = Array.isArray(activity?.steps) ? activity.steps : [];
   const live = Boolean(activity?.live);
   const [open, setOpen] = useState(false);
@@ -66,7 +74,7 @@ export default function ActivityLog({ activity, onOpenAudit, stopped = false }) 
   const CurrentIcon = current ? KIND_ICONS[current.kind] || Wrench : null;
 
   return (
-    <div className={`activity-log${live ? " activity-log--live" : ""}`}>
+    <div className={`activity-log${live ? " activity-log--live" : ""}${live && waiting ? " activity-log--waiting" : ""}`}>
       <button
         type="button"
         className="activity-summary"
@@ -74,11 +82,15 @@ export default function ActivityLog({ activity, onOpenAudit, stopped = false }) 
         onClick={() => setOpen((value) => !value)}
         title={open ? "Hide steps" : "Show every step"}
       >
-        {live
+        {live && waiting
+          ? <ShieldAlert size={14} className="activity-waiting-icon" aria-hidden="true" />
+          : live
           ? <Loader2 size={14} className="activity-spin" aria-hidden="true" />
           : <ChevronRight size={14} className={`activity-chevron${open ? " open" : ""}`} aria-hidden="true" />}
         <span className="activity-summary-time">
-          {live ? `Working for ${elapsed}` : stopped ? `Stopped after ${elapsed}` : `Worked for ${elapsed}`}
+          {live && waiting
+            ? "Waiting for your approval"
+            : live ? `Working for ${elapsed}` : stopped ? `Stopped after ${elapsed}` : `Worked for ${elapsed}`}
         </span>
         {summary && <span className="activity-summary-detail">· {summary}</span>}
       </button>
@@ -89,7 +101,7 @@ export default function ActivityLog({ activity, onOpenAudit, stopped = false }) 
           <span className={current.kind === "command" ? "activity-step-label activity-step-label--code" : "activity-step-label"} title={current.label}>
             {current.label}
           </span>
-          <StepStatus step={current} live={live} />
+          <StepStatus step={current} live={live} waiting={waiting} />
         </div>
       )}
 
@@ -104,7 +116,7 @@ export default function ActivityLog({ activity, onOpenAudit, stopped = false }) 
                   {step.label}
                 </span>
                 <span className="activity-step-meta">
-                  <StepStatus step={step} live={live} />
+                  <StepStatus step={step} live={live} waiting={waiting && step === currentStep(steps)} />
                   {step.status !== "running" && Number.isFinite(step.durationMs) && step.durationMs >= 1000 && (
                     <span className="activity-step-duration">{formatDuration(step.durationMs)}</span>
                   )}

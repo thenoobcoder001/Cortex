@@ -165,3 +165,16 @@
   outline-offset: 2px;
   border-radius: var(--radius-md);
 }
+
+/* The agent has asked for approval and is paused until it is answered. */
+.activity-log--waiting .activity-summary-time,
+.activity-waiting-icon,
+.activity-step-status--waiting {
+  color: #f2c36c;
+}
+
+:root[data-theme="light"] .activity-log--waiting .activity-summary-time,
+:root[data-theme="light"] .activity-waiting-icon,
+:root[data-theme="light"] .activity-step-status--waiting {
+  color: #a86a00;
+}

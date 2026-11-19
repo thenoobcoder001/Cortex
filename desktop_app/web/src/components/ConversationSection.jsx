@@ -36,6 +36,7 @@ export default function ConversationSection({
   openTurnId,
   projectName,
   scrollRef,
+  waitingForApproval = false,
 }) {
   return (
     <section className="conversation-scroll" ref={scrollRef}>
@@ -63,7 +64,7 @@ export default function ConversationSection({
           >
             <div className="message-bubble">
               {message.role === "assistant" && message.activity && (
-                <ActivityLog activity={message.activity} onOpenAudit={onOpenAudit} stopped={Boolean(message.incomplete) || message.live === false} />
+                <ActivityLog activity={message.activity} onOpenAudit={onOpenAudit} stopped={Boolean(message.incomplete) || message.live === false} waiting={waitingForApproval} />
               )}
               <div className="message-content">
                 {message.role === "assistant" ? (

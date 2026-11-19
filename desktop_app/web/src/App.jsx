@@ -582,6 +582,7 @@ export default function App() {
             }}
             projectName={snapshot.config.repoRoot ? projectLabel(snapshot.config.repoRoot) : ""}
             scrollRef={scrollRef}
+            waitingForApproval={approvals.activeApprovals.length > 0}
           />
           <TerminalPanelSection
             activeTerminalChatId={terminal.activeTerminalChatId}
