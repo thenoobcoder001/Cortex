@@ -359,6 +359,14 @@ class CodexProvider {
     if (!child.stdin.writable) {
       throw new Error("Cannot write to codex app-server stdin.");
     }
+    // A write can still fail after this check: the process may exit between
+    // the check and the write (an approval answered just as the turn ends).
+    // That arrives later as an "error" event, and with no listener Node
+    // treats it as fatal and the whole backend goes down. The turn's own
+    // exit handler already reports a dead process, so the event is dropped.
+    if (child.stdin.listenerCount("error") === 0) {
+      child.stdin.on("error", () => {});
+    }
     child.stdin.write(`${JSON.stringify(message)}\n`);
   }
 
@@ -1326,6 +1334,8 @@ class ClaudeCliProvider {
   async _runClaudeChild(child, prompt, messages, model, options) {
     const { onOutput = null, onEvent = null, signal = null, onProcessStart = null } = options;
     onProcessStart?.(child.pid);
+    // The CLI can exit before it has read the prompt; see writeAppServerMessage.
+    child.stdin.on("error", () => {});
     child.stdin.write(prompt);
     child.stdin.end();
     let stderr = "";

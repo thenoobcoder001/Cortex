@@ -392,3 +392,18 @@ test("claude: bridge args, tool summaries and the MCP approval round trip", asyn
     await backend.close();
   }
 });
+
+test("a write to a codex process that just exited does not crash the backend", async () => {
+  const { Writable } = require("node:stream");
+  const provider = new CodexProvider(os.tmpdir());
+  // Still "writable" when checked, but the pipe is gone: the failure arrives
+  // later as an "error" event, which is fatal when nothing listens for it.
+  const stdin = new Writable({
+    write(_chunk, _encoding, callback) {
+      callback(Object.assign(new Error("write EPIPE"), { code: "EPIPE" }));
+    },
+  });
+  provider.writeAppServerMessage({ stdin }, { id: 1, result: { decision: "accept" } });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(stdin.destroyed, true);
+});
