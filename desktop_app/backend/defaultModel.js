@@ -2,11 +2,11 @@
 
 const {
   DEFAULT_MODEL,
-  CLAUDE_MODELS,
+  CLAUDE_DEFAULT_MODEL,
   CODEX_MODELS,
   AGY_MODELS,
   HERMES_MODELS,
-  GEMINI_MODELS,
+  GEMINI_DEFAULT_MODEL,
   GROQ_MODELS,
   resolveModelId,
 } = require("./constants");
@@ -17,11 +17,11 @@ const {
 // Each check is a function so later providers aren't probed (a `where`/`which`
 // spawn each) once an earlier one matches.
 const PREFERENCE = [
-  [(s) => s.claudeProvider?.available, () => CLAUDE_MODELS[0][0]],
+  [(s) => s.claudeProvider?.available, () => CLAUDE_DEFAULT_MODEL],
   [(s) => s.codexProvider?.available, (s) => s.defaultCodexModelId?.() || CODEX_MODELS[0][0]],
   [(s) => s.agyProvider?.available, () => AGY_MODELS[0][0]],
   [(s) => s.hermesProvider?.available, () => HERMES_MODELS[0][0]],
-  [(s) => s.geminiProvider?.connected, () => GEMINI_MODELS[0][0]],
+  [(s) => s.geminiProvider?.connected, () => GEMINI_DEFAULT_MODEL],
   [(s) => s.groqProvider?.connected, () => GROQ_MODELS[0][0]],
 ];
 

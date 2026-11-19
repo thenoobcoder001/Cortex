@@ -6,7 +6,8 @@ const {
   BASE_ASSISTANT_SYSTEM_PROMPT,
   ANDROID_EMULATOR_SYSTEM_PROMPT,
   GROQ_MODELS,
-  GEMINI_MODELS,
+  GEMINI_DEFAULT_MODEL,
+  CLAUDE_DEFAULT_MODEL,
   CODEX_MODELS,
   resolveModelId,
 } = require("./constants");
@@ -1101,7 +1102,7 @@ class DesktopSessionService {
           if (!this.geminiProvider.connected) {
             throw new Error("Gemini API key is missing.");
           }
-          const reply = await this.geminiProvider.chatCompletion(messages, GEMINI_MODELS[0][0], {
+          const reply = await this.geminiProvider.chatCompletion(messages, GEMINI_DEFAULT_MODEL, {
             signal: controller.signal,
           });
           return {
@@ -1136,7 +1137,7 @@ class DesktopSessionService {
         if (!this.claudeProvider.available) {
           throw new Error("Claude CLI is not available in PATH.");
         }
-        const reply = await this.claudeProvider.chatCompletion(messages, "claude:sonnet", {
+        const reply = await this.claudeProvider.chatCompletion(messages, CLAUDE_DEFAULT_MODEL, {
           signal: controller.signal,
         });
         return {

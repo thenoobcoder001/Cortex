@@ -117,7 +117,7 @@ test("switching provider: the new one gets labelled context, the stored chat kee
   assert.equal(stored.messages.length, 8);
   assert.equal(stored.messages[1].model, "codex:gpt-6-luna", "model saved on each reply");
 
-  await Array.fromAsync(service.sendMessageEvents("now you, claude", { chatId, repoRoot, model: "claude:haiku" }));
+  await Array.fromAsync(service.sendMessageEvents("now you, claude", { chatId, repoRoot, model: "claude:claude-haiku-5-5" }));
   const handed = claude.calls[0];
   assert.equal(handed.carriedContext, true);
   const assistantTurns = handed.messages.filter((message) => message.role === "assistant");
@@ -130,10 +130,10 @@ test("switching provider: the new one gets labelled context, the stored chat kee
 
   const after = service.chatStore.loadChat(chatId);
   assert.equal(after.messages.length, 10, "switching never trims the saved chat");
-  assert.equal(after.messages.at(-1).model, "claude:haiku");
+  assert.equal(after.messages.at(-1).model, "claude:claude-haiku-5-5");
   assert.equal(after.messages[1].content, "reply from codex", "labels are not saved");
 
   // Resuming the same provider is not re-carried.
-  await Array.fromAsync(service.sendMessageEvents("again", { chatId, repoRoot, model: "claude:haiku" }));
+  await Array.fromAsync(service.sendMessageEvents("again", { chatId, repoRoot, model: "claude:claude-haiku-5-5" }));
   assert.equal(claude.calls[1].carriedContext, false);
 });

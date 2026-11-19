@@ -47,16 +47,30 @@ const ANDROID_EMULATOR_SYSTEM_PROMPT = [
 ].join(" ");
 
 // Gemini API model ids, checked against https://aistudio.google.com/docs/models
-// (2026-11). The 1.5 and 2.0 families are shut down.
+// (where ai.google.dev/gemini-api/docs/models now redirects) on 2026-11-19.
+// Newest and most capable first. The 1.5 and 2.0 families,
+// gemini-3-pro-preview and gemini-3.1-flash-lite-preview are shut down;
+// gemini-2.5-flash and gemini-2.5-pro are deprecated and Google routes them to
+// gemini-3.5-flash-lite and gemini-3.8-flash from 2026-12-01.
 const GEMINI_MODELS = [
-  ["gemini-3.6-flash", "Gemini 3.6 Flash [fast]"],
-  ["gemini-3.5-flash-lite", "Gemini 3.5 Flash-Lite [fast]"],
-  ["gemini-3.1-pro-preview", "Gemini 3.1 Pro [smart, preview]"],
-  ["gemini-3-flash-preview", "Gemini 3 Flash [preview]"],
+  ["gemini-4-carbon", "Gemini 4 Carbon"],
+  ["gemini-4-neon", "Gemini 4 Neon"],
+  ["gemini-4-hydrogen", "Gemini 4 Hydrogen"],
+  ["gemini-4-argon", "Gemini 4 Argon"],
+  ["gemini-3.8-flash", "Gemini 3.8 Flash"],
+  ["gemini-3.6-flash", "Gemini 3.6 Flash"],
+  ["gemini-3.5-flash-lite", "Gemini 3.5 Flash-Lite"],
+  ["gemini-3.1-pro-preview", "Gemini 3.1 Pro Preview"],
+  ["gemini-3-flash-preview", "Gemini 3 Flash Preview"],
 ];
 
+// Gemini API model for a new user with only a Gemini key, and for the key
+// check. A stable Flash rather than GEMINI_MODELS[0]: the page gives the
+// Gemini 4 models no status, and the check should work on any key.
+const GEMINI_DEFAULT_MODEL = "gemini-3.8-flash";
+
 // Antigravity CLI (`agy`) --model values, as listed by `agy models`
-// (agy 1.4.12, 2026-11). Only a fallback: the picker shows the live list once
+// (agy 1.5.12, 2026-11-19). Only a fallback: the picker shows the live list once
 // `agy models` answers. A "-low/-medium/-high" suffix is the effort variant of
 // one model. "agy:default" passes no --model and lets agy pick.
 const AGY_MODELS = [
@@ -69,11 +83,20 @@ const AGY_MODELS = [
   ["agy:gpt-oss-120b-medium", "GPT-OSS 120B · Medium"],
 ];
 
+// Claude Code CLI models, passed as `claude --model <full name>` (the CLI
+// takes an alias or a model's full name; checked with Claude Code 2.1.325,
+// 2026-11-19). Most capable first. The old family aliases (claude:sonnet etc.)
+// map to these in LEGACY_MODEL_IDS.
 const CLAUDE_MODELS = [
-  ["claude:sonnet", "Claude Sonnet"],
-  ["claude:opus", "Claude Opus"],
-  ["claude:haiku", "Claude Haiku"],
+  ["claude:claude-fable-5-2", "Claude Fable 5.2"],
+  ["claude:claude-opus-5-5", "Claude Opus 5.5"],
+  ["claude:claude-sonnet-5-5", "Claude Sonnet 5.5"],
+  ["claude:claude-haiku-5-5", "Claude Haiku 5.5"],
 ];
+
+// Claude model for a new user with Claude Code installed, and for the
+// connection check. Sonnet, as before, rather than the costlier Fable.
+const CLAUDE_DEFAULT_MODEL = "claude:claude-sonnet-5-5";
 
 const HERMES_MODELS = [
   ["hermes:default", "Hermes Agent"],
@@ -120,15 +143,22 @@ const LEGACY_MODEL_IDS = {
   "gemini-cli:gemini-2.5-pro": "agy:gemini-3.8-flash-high",
   "gemini-cli:gemini-3-flash-preview": "agy:gemini-3.8-flash-medium",
   "gemini-cli:gemini-2.5-flash": "agy:gemini-3.8-flash-medium",
+  // The Claude family aliases used to follow the CLI's latest model; they now
+  // name the current model of that family explicitly.
+  "claude:sonnet": "claude:claude-sonnet-5-5",
+  "claude:opus": "claude:claude-opus-5-5",
+  "claude:haiku": "claude:claude-haiku-5-5",
   "gemini-2.0-flash": "gemini-3.6-flash",
   "gemini-2.0-flash-lite": "gemini-3.5-flash-lite",
   "gemini-2.0-flash-lite-preview": "gemini-3.5-flash-lite",
   "gemini-2.0-flash-thinking-exp": "gemini-3.1-pro-preview",
   "gemini-1.5-flash": "gemini-3.6-flash",
   "gemini-1.5-pro": "gemini-3.1-pro-preview",
-  "gemini-2.5-flash": "gemini-3.6-flash",
-  "gemini-2.5-pro": "gemini-3.1-pro-preview",
+  // Google's own routing targets for the deprecated 2.5 models.
+  "gemini-2.5-flash": "gemini-3.5-flash-lite",
+  "gemini-2.5-pro": "gemini-3.8-flash",
   "gemini-3-pro-preview": "gemini-3.1-pro-preview",
+  "gemini-3.1-flash-lite-preview": "gemini-3.5-flash-lite",
   "llama-3.3-70b-versatile": "openai/gpt-oss-120b",
   "llama-3.1-8b-instant": "openai/gpt-oss-20b",
   "deepseek-r1-distill-llama-70b": "openai/gpt-oss-120b",
@@ -157,8 +187,10 @@ module.exports = {
   BASE_ASSISTANT_SYSTEM_PROMPT,
   ANDROID_EMULATOR_SYSTEM_PROMPT,
   GEMINI_MODELS,
+  GEMINI_DEFAULT_MODEL,
   AGY_MODELS,
   CLAUDE_MODELS,
+  CLAUDE_DEFAULT_MODEL,
   HERMES_MODELS,
   GROQ_MODELS,
   CODEX_MODELS,

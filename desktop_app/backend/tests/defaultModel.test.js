@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { DEFAULT_MODEL, CODEX_MODELS, GEMINI_MODELS } = require("../constants");
+const { DEFAULT_MODEL, CODEX_MODELS, GEMINI_DEFAULT_MODEL, CLAUDE_DEFAULT_MODEL } = require("../constants");
 const { firstInstalledModel, isExplicitModelChoice } = require("../defaultModel");
 const { DesktopSessionService } = require("../sessionService");
 
@@ -76,11 +76,11 @@ function tempRepo() {
 
 test("first installed provider follows Claude, Codex, Antigravity, Hermes, API keys", () => {
   const codexDefault = CODEX_MODELS[0][0];
-  assert.equal(firstInstalledModel(providers({ claude: true, codex: true, agy: true })), "claude:sonnet");
+  assert.equal(firstInstalledModel(providers({ claude: true, codex: true, agy: true })), CLAUDE_DEFAULT_MODEL);
   assert.equal(firstInstalledModel(providers({ codex: true, agy: true })), codexDefault);
   assert.equal(firstInstalledModel(providers({ agy: true, hermes: true })), "agy:default");
   assert.equal(firstInstalledModel(providers({ hermes: true, geminiKey: "k" })), "hermes:default");
-  assert.equal(firstInstalledModel(providers({ geminiKey: "k", groqKey: "k" })), GEMINI_MODELS[0][0]);
+  assert.equal(firstInstalledModel(providers({ geminiKey: "k", groqKey: "k" })), GEMINI_DEFAULT_MODEL);
   assert.equal(firstInstalledModel(providers({ groqKey: "k" })), "openai/gpt-oss-120b");
   assert.equal(firstInstalledModel(providers()), DEFAULT_MODEL);
 });
@@ -109,10 +109,10 @@ test("fresh config with only Claude and Codex installed defaults to Claude, not 
   const repo = tempRepo();
   const config = new MemoryConfig(repo);
   const service = makeService(config, { claude: true, codex: true });
-  assert.equal(service.snapshot({ lite: true }).config.model, "claude:sonnet");
+  assert.equal(service.snapshot({ lite: true }).config.model, CLAUDE_DEFAULT_MODEL);
   // New chats pick it up too.
   service.newChat(null, { lite: true });
-  assert.equal(service.chatStore.loadChat(service.activeChatId).model, "claude:sonnet");
+  assert.equal(service.chatStore.loadChat(service.activeChatId).model, CLAUDE_DEFAULT_MODEL);
   // Saved as an automatic pick, not a user choice.
   assert.equal(config.modelExplicit, false);
 });
@@ -158,14 +158,14 @@ test("an automatic default follows setup changes such as a newly added API key",
   const service = makeService(new MemoryConfig(repo), {});
   assert.equal(service.model, DEFAULT_MODEL);
   service.updateConfig({ geminiApiKey: "key" }, { lite: true });
-  assert.equal(service.model, GEMINI_MODELS[0][0]);
+  assert.equal(service.model, GEMINI_DEFAULT_MODEL);
 });
 
 test("clearing settings returns to the first installed provider", () => {
   const repo = tempRepo();
   const config = new MemoryConfig(repo, { model: "claude:opus", modelExplicit: true });
   const service = makeService(config, { codex: true });
-  assert.equal(service.model, "claude:opus");
+  assert.equal(service.model, "claude:claude-opus-5-5");
   service.deleteSettingsFile();
   assert.equal(service.model, CODEX_MODELS[0][0]);
   assert.equal(service.modelExplicit, false);
