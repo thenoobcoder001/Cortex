@@ -281,12 +281,15 @@ async function *sendMessageEvents(service, text, { chatId = null, repoRoot = nul
       service.activeChatId = chatId;
     }
   } else {
+    // A new message means the user is working in this chat again, so a
+    // settled chat comes back to the main list.
     requestChatStore.saveChat(chatId, baseMessages, {
       model: requestModel,
       providerState: existingProviderState,
       changes: storedChanges,
       permissionMode: requestPermissionMode,
       plan: existingPlan,
+      unsettle: true,
     });
   }
 

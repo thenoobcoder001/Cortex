@@ -53,6 +53,15 @@ async function handle(ctx) {
     return true;
   }
 
+  if (method === "POST" && pathname === "/api/chats/settle") {
+    assertRepoRoot(body.repoRoot || null, service);
+    if (typeof body.settled !== "boolean") {
+      throw new Error("settled must be true or false.");
+    }
+    reply(200, service.settleChat(body.chatId, body.settled, body.repoRoot || null, { lite }));
+    return true;
+  }
+
   if (method === "POST" && pathname === "/api/chats/interrupt") {
     reply(200, service.interruptChat(body.chatId || null, { lite }));
     return true;

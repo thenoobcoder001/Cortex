@@ -812,3 +812,137 @@ test("edits to files too large to keep text for are still audited", () => {
   assert.deepEqual(changes.map((c) => [c.action, c.path]), [["edit", "big.txt"]]);
   assert.equal(service.listAuditEntries(repoRoot).entries[0].path, "big.txt");
 });
+
+// -- Settling a chat: moved out of the main list, never deleted. --
+
+function setUpdatedAt(service, chatId, value) {
+  const index = service.chatStore.loadIndex();
+  index.find((item) => item.chat_id === chatId).updated_at = value;
+  service.chatStore.saveIndex(index);
+}
+
+test("settle and unsettle a chat through the HTTP route", async () => {
+  const repoRoot = makeTempRepo();
+  const service = createService(repoRoot);
+  const chatId = service.chatStore.createChat([{ role: "user", content: "finished work" }], { model: "codex:gpt-5.4" });
+  const backend = await startBackendServer({ host: "127.0.0.1", port: 0, service });
+  const post = (payload) => fetch(`${backend.url}/api/chats/settle`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+
+  try {
+    const fresh = service.listChats(repoRoot).find((chat) => chat.chatId === chatId);
+    assert.equal(fresh.settled, false);
+    assert.equal(fresh.settledAt, "");
+
+    const settledResponse = await post({ chatId, repoRoot, settled: true });
+    assert.equal(settledResponse.status, 200);
+    const settledSnapshot = await settledResponse.json();
+    const inSnapshot = settledSnapshot.chats.find((chat) => chat.chatId === chatId);
+    assert.equal(inSnapshot.settled, true);
+    assert.match(inSnapshot.settledAt, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/);
+
+    const listed = await (await fetch(`${backend.url}/api/chats?repoRoot=${encodeURIComponent(repoRoot)}`)).json();
+    assert.equal(listed.chats.find((chat) => chat.chatId === chatId).settled, true);
+    // Nothing is deleted.
+    assert.ok(service.chatStore.loadChat(chatId));
+
+    const backResponse = await post({ chatId, repoRoot, settled: false });
+    assert.equal(backResponse.status, 200);
+    const back = service.listChats(repoRoot).find((chat) => chat.chatId === chatId);
+    assert.equal(back.settled, false);
+    assert.equal(back.settledAt, "");
+
+    const unknown = await post({ chatId: "no-such-chat", repoRoot, settled: true });
+    assert.equal(unknown.status, 400);
+    assert.match((await unknown.json()).detail, /Chat not found/);
+
+    const badFlag = await post({ chatId, repoRoot, settled: "yes" });
+    assert.equal(badFlag.status, 400);
+  } finally {
+    await backend.close();
+  }
+});
+
+test("settling a chat does not change its updated_at", () => {
+  const repoRoot = makeTempRepo();
+  const service = createService(repoRoot);
+  const chatId = service.chatStore.createChat([{ role: "user", content: "old work" }], { model: "codex:gpt-5.4" });
+  setUpdatedAt(service, chatId, "2026-01-02T03:04:05");
+
+  service.settleChat(chatId, true, repoRoot);
+  assert.equal(service.listChats(repoRoot)[0].updatedAt, "2026-01-02T03:04:05");
+  service.settleChat(chatId, false, repoRoot);
+  assert.equal(service.listChats(repoRoot)[0].updatedAt, "2026-01-02T03:04:05");
+});
+
+test("a settled chat stays settled through a rename and other saves", () => {
+  const repoRoot = makeTempRepo();
+  const service = createService(repoRoot);
+  const chatId = service.chatStore.createChat([{ role: "user", content: "keep me settled" }], { model: "codex:gpt-5.4" });
+  service.settleChat(chatId, true, repoRoot);
+  const settledAt = service.listChats(repoRoot)[0].settledAt;
+
+  service.renameChat(chatId, "Renamed while settled", repoRoot);
+  let chat = service.listChats(repoRoot)[0];
+  assert.equal(chat.title, "Renamed while settled");
+  assert.equal(chat.settled, true);
+  assert.equal(chat.settledAt, settledAt);
+
+  // A save for another reason (here: a permission change) keeps the flag.
+  service.updateChatPreferences({ chatId, repoRoot, permissionMode: "read-only" });
+  chat = service.listChats(repoRoot)[0];
+  assert.equal(chat.settled, true);
+  assert.equal(chat.settledAt, settledAt);
+});
+
+test("sending a new message in a settled chat brings it back to the list", async () => {
+  const repoRoot = makeTempRepo();
+  const service = createService(repoRoot, {
+    codexProvider: new FakeCliProvider({ chunks: ["ok"], delayMs: 1 }),
+  });
+  const chatId = service.chatStore.createChat([{ role: "user", content: "done for now" }], { model: "codex:gpt-5.4" });
+  service.settleChat(chatId, true, repoRoot);
+  assert.equal(service.listChats(repoRoot)[0].settled, true);
+
+  for await (const event of service.sendMessageEvents("one more thing", {
+    chatId,
+    model: "codex:gpt-5.4",
+    repoRoot,
+    toolSafetyMode: "write",
+  })) {
+    void event;
+  }
+
+  const chat = service.listChats(repoRoot).find((item) => item.chatId === chatId);
+  assert.equal(chat.settled, false);
+  assert.equal(chat.settledAt, "");
+});
+
+test("a running chat cannot be settled", async () => {
+  const repoRoot = makeTempRepo();
+  const service = createService(repoRoot, {
+    codexProvider: new FakeCliProvider({ chunks: ["one ", "two ", "three"], delayMs: 25 }),
+  });
+
+  let refused = null;
+  let runningChatId = "";
+  for await (const event of service.sendMessageEvents("long job", {
+    model: "codex:gpt-5.4",
+    repoRoot,
+    toolSafetyMode: "write",
+  })) {
+    if (event.type === "cli_output" && event.chatId && !refused) {
+      runningChatId = event.chatId;
+      refused = assert.throws(() => service.settleChat(event.chatId, true, repoRoot), /still running/) ?? true;
+    }
+  }
+
+  assert.ok(refused, "settle was attempted while the chat ran");
+  assert.equal(service.listChats(repoRoot).find((chat) => chat.chatId === runningChatId).settled, false);
+  // Once it has finished it can be settled.
+  service.settleChat(runningChatId, true, repoRoot);
+  assert.equal(service.listChats(repoRoot).find((chat) => chat.chatId === runningChatId).settled, true);
+});

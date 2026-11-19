@@ -542,6 +542,23 @@ class DesktopSessionService {
     return this.snapshot({ lite });
   }
 
+  // Settling moves a finished chat out of the main list; nothing is deleted
+  // and it can be brought back. A running chat cannot be settled.
+  settleChat(chatId, settled, repoRoot = null, { lite = false } = {}) {
+    if (!chatId) {
+      throw new Error("Chat id is required.");
+    }
+    if (settled && this.requestRegistry.has(chatId)) {
+      throw new Error("This chat is still running. Stop it or wait for it to finish before settling it.");
+    }
+    const store = repoRoot ? new ProjectChatStore(path.resolve(repoRoot)) : this.chatStore;
+    if (!store.setChatSettled(chatId, Boolean(settled))) {
+      throw new Error(`Chat not found: ${chatId}`);
+    }
+    this.invalidateSnapshotCaches(repoRoot ? path.resolve(repoRoot) : this.repoRoot);
+    return this.snapshot({ lite });
+  }
+
   interruptChat(chatId, { lite = false } = {}) {
     if (!chatId) {
       throw new Error("Chat id is required.");

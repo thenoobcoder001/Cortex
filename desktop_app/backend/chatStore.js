@@ -132,6 +132,8 @@ class ProjectChatStore {
       changeCount: Number(item.change_count || 0),
       permissionMode: chatPermissionMode(item),
       toolSafetyMode: legacyToolSafetyMode(chatPermissionMode(item)),
+      settled: item.settled === true,
+      settledAt: item.settled === true ? String(item.settled_at || "") : "",
     }));
   }
 
@@ -192,7 +194,9 @@ class ProjectChatStore {
 
   // permissionMode wins; a bare legacy toolSafetyMode ("read"/"write") maps to
   // read-only / full-access; with neither, the chat keeps its current mode.
-  saveChat(chatId, messages, { model, providerState = null, changes = [], toolSafetyMode = undefined, permissionMode = undefined, plan = undefined, customTitle = undefined } = {}) {
+  // A settled chat stays settled unless the caller passes `unsettle: true`
+  // (done when the user sends a new message in it).
+  saveChat(chatId, messages, { model, providerState = null, changes = [], toolSafetyMode = undefined, permissionMode = undefined, plan = undefined, customTitle = undefined, unsettle = false } = {}) {
     if (!chatId) {
       return;
     }
@@ -241,6 +245,10 @@ class ProjectChatStore {
       existing.has_plan = Boolean(nextPlan?.path);
       if (!existing.created_at) {
         existing.created_at = timestamp;
+      }
+      if (unsettle) {
+        delete existing.settled;
+        delete existing.settled_at;
       }
     } else {
       items.push({
@@ -293,6 +301,46 @@ class ProjectChatStore {
     }
     this.saveIndex(items);
     return normalizedTitle;
+  }
+
+  // Marks a chat settled (moved out of the main list) or back. Only the
+  // index changes; updated_at is left alone so the list order stays put.
+  // Returns false when the chat does not exist.
+  setChatSettled(chatId, settled) {
+    if (!chatId) {
+      return false;
+    }
+    const items = this.loadIndex();
+    let existing = items.find((item) => String(item.chat_id || "") === chatId);
+    if (!existing) {
+      const payload = this.loadChat(chatId);
+      if (!payload) {
+        return false;
+      }
+      existing = {
+        chat_id: chatId,
+        title: String(payload.title || "New chat"),
+        created_at: String(payload.created_at || payload.updated_at || nowIso()),
+        updated_at: String(payload.updated_at || nowIso()),
+        model: String(payload.model || ""),
+        change_count: Array.isArray(payload.changes) ? payload.changes.length : 0,
+        permission_mode: chatPermissionMode(payload),
+        tool_safety_mode: legacyToolSafetyMode(chatPermissionMode(payload)),
+        has_plan: Boolean(payload.plan?.path),
+      };
+      items.push(existing);
+    }
+    if (settled) {
+      if (existing.settled !== true) {
+        existing.settled = true;
+        existing.settled_at = nowIso();
+      }
+    } else {
+      delete existing.settled;
+      delete existing.settled_at;
+    }
+    this.saveIndex(items);
+    return true;
   }
 
   // Updates the `turnChanges` summary on the assistant message of one turn
