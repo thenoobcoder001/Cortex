@@ -4,23 +4,13 @@ import { providerCliLaunchCommand } from "../app/utils.js";
 // Per-chat terminal panel: open/close, polling its output, sending commands,
 // and the "live" mode that runs the provider CLI inside xterm.
 export default function useTerminal({ backendUrl, snapshot, postJson, setError }) {
-  const terminalOutputRef = useRef(null);
   const liveTermWriteRef = useRef(null);
   const liveCliLaunchedRef = useRef(new Set());
   const [terminalPanelOpen, setTerminalPanelOpen] = useState(false);
   const [terminalSnapshot, setTerminalSnapshot] = useState(null);
-  const [terminalDraft, setTerminalDraft] = useState("");
   const [terminalViewMode, setTerminalViewMode] = useState("chat"); // "chat" | "live"
 
   const activeTerminalChatId = snapshot?.config?.activeChatId || "";
-
-  useEffect(() => {
-    const el = terminalOutputRef.current;
-    if (!el || !terminalPanelOpen) {
-      return;
-    }
-    el.scrollTop = el.scrollHeight;
-  }, [terminalSnapshot?.history, terminalPanelOpen]);
 
   const refreshTerminal = async (chatId = activeTerminalChatId) => {
     if (!backendUrl || !chatId) {
@@ -90,26 +80,6 @@ export default function useTerminal({ backendUrl, snapshot, postJson, setError }
     }
   };
 
-  const handleSendTerminalCommand = async () => {
-    const command = terminalDraft.trim();
-    if (!command || !activeTerminalChatId) {
-      return;
-    }
-    setTerminalDraft("");
-    setError("");
-    try {
-      const nextSnapshot = await postJson("/api/terminal/write", {
-        chatId: activeTerminalChatId,
-        repoRoot: snapshot?.config?.repoRoot || "",
-        command,
-      });
-      setTerminalSnapshot(nextSnapshot);
-      setTerminalPanelOpen(true);
-    } catch (nextError) {
-      setError(String(nextError));
-    }
-  };
-
   const handleCloseTerminal = async () => {
     if (!activeTerminalChatId) {
       return;
@@ -119,6 +89,10 @@ export default function useTerminal({ backendUrl, snapshot, postJson, setError }
       const nextSnapshot = await postJson("/api/terminal/close", { chatId: activeTerminalChatId });
       liveCliLaunchedRef.current.delete(activeTerminalChatId);
       setTerminalSnapshot(nextSnapshot);
+      // The session is gone, so the panel goes with it and the message box
+      // talks to the chat again.
+      setTerminalPanelOpen(false);
+      setTerminalViewMode("chat");
     } catch (nextError) {
       setError(String(nextError));
     }
@@ -189,16 +163,12 @@ export default function useTerminal({ backendUrl, snapshot, postJson, setError }
   return {
     activeTerminalChatId,
     handleCloseTerminal,
-    handleSendTerminalCommand,
     handleSwitchToLive,
     handleToggleTerminal,
     liveTermWriteRef,
     refreshTerminal,
     runInTerminal,
-    setTerminalDraft,
     setTerminalViewMode,
-    terminalDraft,
-    terminalOutputRef,
     terminalPanelOpen,
     terminalSnapshot,
     terminalViewMode,

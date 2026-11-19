@@ -1,20 +1,22 @@
+import { ChevronDown, SquareTerminal, X } from "lucide-react";
 import XtermPanel from "../XtermPanel.jsx";
-import { projectLabel, stripAnsi } from "../app/utils.js";
+import { projectLabel } from "../app/utils.js";
 
+// The chat's terminal, docked under the conversation. It is one real
+// terminal in both modes:
+//   Shell      a shell in the project folder; type straight into it.
+//   Agent CLI  the provider's own CLI started in that shell; the message
+//              box types into it too.
 export default function TerminalPanelSection({
   activeTerminalChatId,
+  agentCliName,
   backendUrl,
   liveTermWriteRef,
-  onClose,
-  onRefresh,
-  onRunCommand,
+  onEndSession,
+  onHide,
   onSwitchToLive,
-  onToggle,
   repoRoot,
-  setTerminalDraft,
   setTerminalViewMode,
-  terminalDraft,
-  terminalOutputRef,
   terminalPanelOpen,
   terminalSnapshot,
   terminalViewMode,
@@ -23,55 +25,62 @@ export default function TerminalPanelSection({
     return null;
   }
 
+  const running = terminalSnapshot?.status === "running";
+
   return (
-    <section className="terminal-panel">
+    <section className="terminal-panel" aria-label="Terminal">
       <div className="terminal-header">
         <div className="terminal-header-left">
-          <div className="terminal-kicker">Terminal</div>
-          <div className="terminal-title">
-            {terminalSnapshot?.status === "running" ? "Running" : "Ready"} · {projectLabel(repoRoot)}
-          </div>
+          <SquareTerminal size={14} aria-hidden="true" />
+          <span className="terminal-kicker">Terminal</span>
+          <span className={running ? "terminal-status running" : "terminal-status"}>
+            <span className="terminal-status-dot" aria-hidden="true" />
+            {running ? "Running" : "Starting"}
+          </span>
+          <span className="terminal-title" title={repoRoot}>{projectLabel(repoRoot)}</span>
         </div>
         <div className="terminal-actions">
-          <div className="terminal-view-toggle">
+          <div className="terminal-view-toggle" role="group" aria-label="Terminal mode">
             <button
               type="button"
               className={terminalViewMode === "chat" ? "terminal-view-btn active" : "terminal-view-btn"}
+              aria-pressed={terminalViewMode === "chat"}
               onClick={() => setTerminalViewMode("chat")}
+              title="A shell in the project folder. The message box still talks to the chat."
             >
-              Chat
+              Shell
             </button>
             <button
               type="button"
               className={terminalViewMode === "live" ? "terminal-view-btn active" : "terminal-view-btn"}
+              aria-pressed={terminalViewMode === "live"}
               onClick={() => void onSwitchToLive()}
+              title={`Start the ${agentCliName} CLI here. The message box types into it.`}
             >
-              Live
+              {agentCliName} CLI
             </button>
           </div>
-          {terminalViewMode === "chat" && (
-            <button type="button" className="secondary-button" onClick={() => void onRefresh()}>
-              Refresh
-            </button>
-          )}
-          <button type="button" className="secondary-button" onClick={() => void onClose()}>
-            Close
+          <button
+            type="button"
+            className="icon-button terminal-icon-btn"
+            onClick={() => void onEndSession()}
+            title="End this terminal session and close the panel"
+            aria-label="End terminal session"
+          >
+            <X size={15} aria-hidden="true" />
           </button>
           <button
             type="button"
-            className="terminal-expand-btn"
-            onClick={() => void onToggle()}
-            title={terminalPanelOpen ? "Collapse terminal" : "Expand terminal"}
+            className="icon-button terminal-icon-btn"
+            onClick={() => void onHide()}
+            title="Hide the terminal (it keeps running)"
+            aria-label="Hide terminal"
           >
-            {terminalPanelOpen ? "▲" : "▼"}
+            <ChevronDown size={16} aria-hidden="true" />
           </button>
         </div>
       </div>
-      {/* Only mounted in Live view. A hidden 1px copy fitted itself to 2
-          columns and resized the shell to 40, so ConPTY's redraws landed on
-          the wrong lines and output showed up twice. Remounting replays the
-          backend history, so nothing is lost by unmounting. */}
-      {terminalPanelOpen && activeTerminalChatId && terminalViewMode === "live" && (
+      {activeTerminalChatId && (
         <XtermPanel
           backendUrl={backendUrl}
           chatId={activeTerminalChatId}
@@ -83,35 +92,6 @@ export default function TerminalPanelSection({
             liveTermWriteRef.current = null;
           }}
         />
-      )}
-      {terminalPanelOpen && terminalViewMode === "chat" && (
-        <div className="terminal-output" ref={terminalOutputRef}>
-          {terminalSnapshot?.history ? (
-            stripAnsi(terminalSnapshot.history)
-          ) : (
-            <span className="terminal-placeholder-inline">
-              Open this thread terminal, then run commands in the selected workspace.
-            </span>
-          )}
-        </div>
-      )}
-      {terminalViewMode === "chat" && (
-        <div className="terminal-command-row">
-          <input
-            value={terminalDraft}
-            onChange={(event) => setTerminalDraft(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter") {
-                event.preventDefault();
-                void onRunCommand();
-              }
-            }}
-            placeholder="Run a command in the workspace..."
-          />
-          <button type="button" className="primary-button" onClick={() => void onRunCommand()}>
-            Run
-          </button>
-        </div>
       )}
     </section>
   );

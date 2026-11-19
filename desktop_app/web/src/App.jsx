@@ -552,24 +552,6 @@ export default function App() {
               Previous response was interrupted. Continue from the last saved turn.
             </div>
           )}
-          <TerminalPanelSection
-            activeTerminalChatId={terminal.activeTerminalChatId}
-            backendUrl={backendUrl}
-            liveTermWriteRef={terminal.liveTermWriteRef}
-            onClose={terminal.handleCloseTerminal}
-            onRefresh={() => terminal.refreshTerminal().catch((nextError) => setError(String(nextError)))}
-            onRunCommand={terminal.handleSendTerminalCommand}
-            onSwitchToLive={terminal.handleSwitchToLive}
-            onToggle={terminal.handleToggleTerminal}
-            repoRoot={snapshot.config.repoRoot || ""}
-            setTerminalDraft={terminal.setTerminalDraft}
-            setTerminalViewMode={terminal.setTerminalViewMode}
-            terminalDraft={terminal.terminalDraft}
-            terminalOutputRef={terminal.terminalOutputRef}
-            terminalPanelOpen={terminalPanelOpen}
-            terminalSnapshot={terminal.terminalSnapshot}
-            terminalViewMode={terminalViewMode}
-          />
           {activePlan && (
             <PlanCard
               key={activePlan.path}
@@ -600,6 +582,20 @@ export default function App() {
             }}
             projectName={snapshot.config.repoRoot ? projectLabel(snapshot.config.repoRoot) : ""}
             scrollRef={scrollRef}
+          />
+          <TerminalPanelSection
+            activeTerminalChatId={terminal.activeTerminalChatId}
+            agentCliName={snapshot.providerName || "Agent"}
+            backendUrl={backendUrl}
+            liveTermWriteRef={terminal.liveTermWriteRef}
+            onEndSession={terminal.handleCloseTerminal}
+            onHide={terminal.handleToggleTerminal}
+            onSwitchToLive={terminal.handleSwitchToLive}
+            repoRoot={snapshot.config.repoRoot || ""}
+            setTerminalViewMode={terminal.setTerminalViewMode}
+            terminalPanelOpen={terminalPanelOpen}
+            terminalSnapshot={terminal.terminalSnapshot}
+            terminalViewMode={terminalViewMode}
           />
           </div>{/* chat-main */}
 

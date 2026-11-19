@@ -240,10 +240,6 @@
   color: #8a4b10;
   background: rgba(249, 115, 22, 0.07);
 }
-:root[data-theme="light"] .terminal-output {
-  background: rgba(0, 0, 0, 0.035);
-  color: #202020;
-}
 
 /* Custom Minimalist Scrollbar */
 ::-webkit-scrollbar {
@@ -2287,51 +2283,89 @@ button:disabled {
 }
 
 .terminal-panel {
-  margin: 16px 24px 0;
+  flex: 0 0 auto;
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding: 16px;
-  border: 1px solid var(--border);
-  border-radius: 18px;
-  background:
-    linear-gradient(135deg, rgba(126, 210, 162, 0.08), transparent 34%),
-    var(--surface-raised);
-  box-shadow: var(--shadow);
-}
-
-.terminal-panel.terminal-compact {
-  gap: 8px;
-  padding: 10px 16px;
-  border-radius: 14px;
-}
-
-.terminal-panel.terminal-compact .terminal-command-row {
-  margin-top: 0;
+  border-top: 1px solid var(--border-strong);
+  background: var(--terminal-bg, #121212);
 }
 
 .terminal-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  gap: 12px;
+  min-height: 36px;
+  padding: 4px 8px 4px 14px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-soft);
 }
 
 .terminal-header-left {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
+  min-width: 0;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.terminal-header-left > svg {
+  flex: none;
+}
+
+.terminal-kicker {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.terminal-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--text-faint);
+}
+
+.terminal-status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--text-faint);
+}
+
+.terminal-status.running {
+  color: var(--success);
+}
+
+.terminal-status.running .terminal-status-dot {
+  background: var(--success);
+}
+
+.terminal-title {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-faint);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.terminal-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
 }
 
 .terminal-view-toggle {
   display: flex;
+  margin-right: 4px;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: 7px;
   overflow: hidden;
 }
 
 .terminal-view-btn {
-  padding: 4px 12px;
+  padding: 3px 10px;
   font-size: 12px;
   background: transparent;
   color: var(--text-muted);
@@ -2350,93 +2384,20 @@ button:disabled {
   color: var(--text);
 }
 
+.terminal-icon-btn {
+  width: 26px;
+  height: 26px;
+}
+
 .xterm-container {
-  height: 280px;
-  border-radius: 14px;
+  height: clamp(180px, 34vh, 340px);
   overflow: hidden;
-  background: #0d0d0d;
+  background: var(--terminal-bg, #121212);
 }
 
 .xterm-container .xterm {
   height: 100%;
-  padding: 8px;
-}
-
-.terminal-expand-btn {
-  padding: 4px 10px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: transparent;
-  color: var(--text-muted);
-  font-size: 11px;
-  cursor: pointer;
-  transition: color 0.15s, background 0.15s;
-}
-
-.terminal-expand-btn:hover {
-  background: var(--panel-hover);
-  color: var(--text);
-}
-
-.terminal-kicker {
-  color: var(--success);
-  font-size: 12px;
-  font-weight: 700;
-}
-
-.terminal-title {
-  color: var(--text-muted);
-  font-size: 13px;
-  font-weight: 500;
-}
-
-.terminal-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  justify-content: flex-end;
-}
-
-.terminal-output {
-  min-height: 180px;
-  max-height: 320px;
-  margin: 0;
-  overflow: auto;
-  padding: 14px;
-  border: 1px solid var(--border);
-  border-radius: 14px;
-  background: rgba(0, 0, 0, 0.3);
-  color: #c8f2d6;
-  font-family: var(--font-mono);
-  font-size: 12px;
-  line-height: 1.55;
-  white-space: pre-wrap;
-  word-break: break-word;
-}
-
-.terminal-placeholder-inline {
-  color: var(--text-muted);
-}
-
-:root[data-theme="light"] .terminal-output {
-  background: rgba(39, 28, 18, 0.06);
-  color: #245037;
-}
-
-.terminal-command-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 10px;
-}
-
-.terminal-command-row input {
-  min-width: 0;
-  padding: 12px 14px;
-  border: 1px solid var(--border);
-  border-radius: 14px;
-  background: var(--bg-soft);
-  color: var(--text);
-  font-family: var(--font-mono);
+  padding: 8px 8px 4px 14px;
 }
 
 .plan-card-header {
