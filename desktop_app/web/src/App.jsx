@@ -613,7 +613,6 @@ export default function App() {
             activeModelParent={activeModelParent}
             draft={streaming.draft}
             hoveredModelGroup={menus.hoveredModelGroup}
-            hoveredModelSubGroup={menus.hoveredModelSubGroup}
             modelGroups={modelGroups}
             modelGroupStates={modelGroupStates}
             modelMenuOpen={menus.modelMenuOpen}
@@ -623,11 +622,9 @@ export default function App() {
             onChooseModel={(modelId) => {
               menus.setModelMenuOpen(false);
               menus.setHoveredModelGroup("");
-              menus.setHoveredModelSubGroup("");
               void handleConfigUpdate({ model: modelId });
             }}
-            onHoverGroup={(g) => { menus.setHoveredModelGroup(g); menus.setHoveredModelSubGroup(""); }}
-            onHoverSubGroup={menus.setHoveredModelSubGroup}
+            onHoverGroup={menus.setHoveredModelGroup}
             onPromptPresetChange={handlePromptPresetChange}
             onSend={streaming.handleSend}
             onStop={streaming.handleInterruptChat}

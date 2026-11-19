@@ -9,7 +9,6 @@ export default function useMenus({ activeModelParent, modelGroups, modelGroupSta
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
   const [modelMenuPos, setModelMenuPos] = useState({ bottom: 0, left: 0 });
   const [hoveredModelGroup, setHoveredModelGroup] = useState("");
-  const [hoveredModelSubGroup, setHoveredModelSubGroup] = useState("");
   const [editorMenuOpen, setEditorMenuOpen] = useState(false);
   const [headerMoreOpen, setHeaderMoreOpen] = useState(false);
   const [headerInfoOpen, setHeaderInfoOpen] = useState(false);
@@ -65,7 +64,6 @@ export default function useMenus({ activeModelParent, modelGroups, modelGroupSta
     headerInfoOpen,
     headerMoreOpen,
     hoveredModelGroup,
-    hoveredModelSubGroup,
     modelMenuOpen,
     modelMenuPos,
     modelPickerRef,
@@ -75,7 +73,6 @@ export default function useMenus({ activeModelParent, modelGroups, modelGroupSta
     setHeaderInfoOpen,
     setHeaderMoreOpen,
     setHoveredModelGroup,
-    setHoveredModelSubGroup,
     setModelMenuOpen,
     setProjectMenuPath,
     toggleModelMenu,

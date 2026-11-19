@@ -1,10 +1,25 @@
-import { ChevronUp } from "lucide-react";
+import { Check, ChevronUp } from "lucide-react";
 import { createPortal } from "react-dom";
+import { PROVIDER_INSTALL_HINTS, PROVIDER_LABELS } from "../app/constants.js";
+import { modelRows, selectedModelDetail } from "../app/modelMenu.js";
 
+const MENU_WIDTH = 520;
+
+// "Codex" -> "codex", for looking up install hints.
+const PROVIDER_ID_BY_LABEL = Object.fromEntries(Object.entries(PROVIDER_LABELS).map(([id, label]) => [label, id]));
+
+function providerStatus(state) {
+  if (state?.connected) return "";
+  return state?.available ? "Not signed in" : "Not installed";
+}
+
+// The composer's model button and its menu: providers on the left, the
+// chosen provider's models on the right with their effort levels beside
+// them. Everything is in one panel, so nothing closes when the pointer
+// moves between columns.
 export default function ModelPicker({
   activeModelParent,
   hoveredModelGroup,
-  hoveredModelSubGroup,
   modelGroupStates,
   modelGroups,
   modelMenuOpen,
@@ -12,37 +27,22 @@ export default function ModelPicker({
   modelPickerRef,
   onChooseModel,
   onHoverGroup,
-  onHoverSubGroup,
   onToggle,
   selectedModelId,
 }) {
-  // Get models for the currently hovered group
-  const activeGroupModels = (
+  const activeGroup =
     modelGroups.find(([group]) => group === hoveredModelGroup) ||
     modelGroups.find(([group]) => modelGroupStates.get(group)?.connected) ||
-    [null, []]
-  )[1];
+    modelGroups[0] ||
+    ["", []];
+  const [activeGroupName, activeGroupModels] = activeGroup;
+  const activeState = modelGroupStates.get(activeGroupName);
+  const rows = modelRows(activeGroupModels);
 
-  // Detect if this group has sub-groups (e.g. Codex with gpt-5.5, gpt-5.4…)
-  const hasSubGroups = activeGroupModels.some((m) => m.subGroup);
+  const selectedGroupModels = modelGroups.find(([group]) => group === activeModelParent)?.[1] || [];
+  const selectedDetail = selectedModelDetail(selectedGroupModels, selectedModelId, activeModelParent);
 
-  // Unique sub-group names in order
-  const subGroups = hasSubGroups
-    ? [...new Set(activeGroupModels.map((m) => m.subGroup).filter(Boolean))]
-    : [];
-
-  // Models for the currently hovered sub-group (effort levels)
-  const activeSubGroupModels = hasSubGroups
-    ? activeGroupModels.filter((m) => m.subGroup === (hoveredModelSubGroup || subGroups[0]))
-    : activeGroupModels;
-
-  // "Codex · gpt-6-luna · Medium": the button names the exact model in use, not just the provider.
-  const selectedModel = modelGroups.flatMap(([, models]) => models).find((model) => model.id === selectedModelId);
-  const selectedDetail = selectedModel
-    ? selectedModel.subGroup
-      ? [selectedModel.subGroup, selectedModel.label.split("·")[1]?.trim()].filter(Boolean).join(" · ")
-      : selectedModel.id.replace(/^codex:|^agy:|^claude:|^hermes:/, "")
-    : "";
+  const left = Math.max(16, Math.min(modelMenuPos.left, window.innerWidth - MENU_WIDTH - 16));
 
   return (
     <div className="model-picker">
@@ -51,121 +51,98 @@ export default function ModelPicker({
         type="button"
         className="model-picker-trigger"
         title={selectedModelId}
+        aria-haspopup="dialog"
+        aria-expanded={modelMenuOpen}
         onClick={onToggle}
       >
         <span className="model-picker-label">
           <span>{activeModelParent}</span>
-          {selectedDetail && selectedDetail !== activeModelParent && (
-            <span className="model-picker-detail">{selectedDetail}</span>
-          )}
+          {selectedDetail && <span className="model-picker-detail">{selectedDetail}</span>}
         </span>
         <ChevronUp size={14} className={modelMenuOpen ? "model-picker-caret open" : "model-picker-caret"} aria-hidden="true" />
       </button>
       {modelMenuOpen &&
         createPortal(
-          <>
-            {/* Level 1 — provider groups */}
-            <div
-              className="model-picker-menu"
-              onClick={(event) => event.stopPropagation()}
-              style={{ position: "fixed", bottom: modelMenuPos.bottom, left: modelMenuPos.left, top: "auto" }}
-            >
-              <div className="model-group-list">
-                {modelGroups.map(([group]) => (
+          <div
+            className="model-menu"
+            role="dialog"
+            aria-label="Choose a model"
+            onClick={(event) => event.stopPropagation()}
+            style={{ bottom: modelMenuPos.bottom, left }}
+          >
+            <div className="model-menu-providers">
+              {modelGroups.map(([group]) => {
+                const status = providerStatus(modelGroupStates.get(group));
+                return (
                   <button
                     key={group}
                     type="button"
-                    className={
-                      !modelGroupStates.get(group)?.connected
-                        ? "model-group-item disabled"
-                        : hoveredModelGroup === group
-                          ? "model-group-item active"
-                          : "model-group-item"
-                    }
-                    disabled={!modelGroupStates.get(group)?.connected}
-                    onMouseEnter={() => { onHoverGroup(group); onHoverSubGroup(""); }}
-                    onFocus={() => { onHoverGroup(group); onHoverSubGroup(""); }}
-                    title={
-                      modelGroupStates.get(group)?.connected ? group : `${group} is not ready`
-                    }
+                    className={`model-menu-provider${group === activeGroupName ? " active" : ""}${status ? " unavailable" : ""}`}
+                    onMouseEnter={() => onHoverGroup(group)}
+                    onFocus={() => onHoverGroup(group)}
+                    onClick={() => onHoverGroup(group)}
                   >
                     <span>{group}</span>
-                    <span className="model-group-arrow">
-                      {modelGroupStates.get(group)?.connected ? ">" : "!"}
-                    </span>
+                    {status
+                      ? <span className="model-menu-provider-status">{status}</span>
+                      : group === activeModelParent && <Check size={13} aria-label="In use" />}
                   </button>
-                ))}
-              </div>
+                );
+              })}
             </div>
 
-            {/* Level 2 — model names (sub-groups) or direct models */}
-            <div
-              className="model-submenu-flyout"
-              onClick={(event) => event.stopPropagation()}
-              style={{ position: "fixed", bottom: modelMenuPos.bottom, left: modelMenuPos.left + 188, top: "auto" }}
-            >
-              <div className="model-submenu">
-                {hasSubGroups ? (
-                  subGroups.map((sub) => (
-                    <button
-                      key={sub}
-                      type="button"
-                      className={
-                        (hoveredModelSubGroup || subGroups[0]) === sub
-                          ? "model-subitem active"
-                          : "model-subitem"
-                      }
-                      onMouseEnter={() => onHoverSubGroup(sub)}
-                      onFocus={() => onHoverSubGroup(sub)}
-                      title={sub}
-                    >
-                      <span className="model-subitem-name">{sub}</span>
-                      <span className="model-subitem-arrow">{">"}</span>
-                    </button>
-                  ))
-                ) : (
-                  activeGroupModels.map((model) => (
-                    <button
-                      key={model.id}
-                      type="button"
-                      className={selectedModelId === model.id ? "model-subitem active" : "model-subitem"}
-                      title={model.label}
-                      onClick={() => onChooseModel(model.id)}
-                    >
-                      <span className="model-subitem-name">{model.id.replace(/^codex:|^agy:|^claude:|^hermes:/, "")}</span>
-                      <span className="model-subitem-meta">{model.label}</span>
-                    </button>
-                  ))
-                )}
-              </div>
-            </div>
-
-            {/* Level 3 — effort levels (only when group has sub-groups) */}
-            {hasSubGroups && (
-              <div
-                className="model-submenu-flyout"
-                onClick={(event) => event.stopPropagation()}
-                style={{ position: "fixed", bottom: modelMenuPos.bottom, left: modelMenuPos.left + 376, top: "auto" }}
-              >
-                <div className="model-submenu">
-                  {activeSubGroupModels.map((model) => {
-                    const effortLabel = model.label.split("·")[1]?.trim() || model.label;
+            <div className="model-menu-models">
+              {activeState?.connected ? (
+                rows.map((row) => {
+                  const single = row.options.length === 1 && !row.options[0].effort;
+                  if (single) {
+                    const option = row.options[0];
+                    const selected = option.id === selectedModelId;
                     return (
                       <button
-                        key={model.id}
+                        key={row.key}
                         type="button"
-                        className={selectedModelId === model.id ? "model-subitem active" : "model-subitem"}
-                        title={model.label}
-                        onClick={() => onChooseModel(model.id)}
+                        className={selected ? "model-menu-row model-menu-row--button selected" : "model-menu-row model-menu-row--button"}
+                        onClick={() => onChooseModel(option.id)}
                       >
-                        <span className="model-subitem-name">{effortLabel}</span>
+                        <span className="model-menu-row-name">{row.name}</span>
+                        {selected && <Check size={13} aria-label="Selected" />}
                       </button>
                     );
-                  })}
+                  }
+                  return (
+                    <div key={row.key} className="model-menu-row">
+                      <span className="model-menu-row-name">{row.name}</span>
+                      <span className="model-menu-efforts" role="group" aria-label={`${row.name} effort`}>
+                        {row.options.map((option) => (
+                          <button
+                            key={option.id}
+                            type="button"
+                            className={option.id === selectedModelId ? "model-menu-effort selected" : "model-menu-effort"}
+                            aria-pressed={option.id === selectedModelId}
+                            title={`${row.name} · ${option.effort}`}
+                            onClick={() => onChooseModel(option.id)}
+                          >
+                            {option.effort}
+                          </button>
+                        ))}
+                      </span>
+                    </div>
+                  );
+                })
+              ) : (
+                <div className="model-menu-unavailable">
+                  <strong>{activeGroupName} is {activeState?.available ? "not signed in" : "not installed"}.</strong>
+                  <p>
+                    {activeState?.available
+                      ? `Open a terminal and run the ${activeGroupName} CLI once to sign in. It will show up here as soon as it is ready.`
+                      : PROVIDER_INSTALL_HINTS[PROVIDER_ID_BY_LABEL[activeGroupName]] ||
+                        `Install the ${activeGroupName} CLI, then restart Cortex.`}
+                  </p>
                 </div>
-              </div>
-            )}
-          </>,
+              )}
+            </div>
+          </div>,
           document.body,
         )}
     </div>
