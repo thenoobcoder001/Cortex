@@ -3889,3 +3889,55 @@ button:disabled {
   font-size: 13px;
   color: var(--text);
 }
+
+/* -- Reading column -------------------------------------------------
+   On a wide window the chat used the full width: the prompt sat at the far
+   right, the reply at the far left, and lines ran past 150 characters.
+   Messages, the plan bar, approvals and the composer now share one centred
+   column. The diff panel and terminal still use the full width. */
+:root {
+  --chat-column: 920px;
+}
+
+.conversation-scroll {
+  padding: 32px 24px;
+}
+
+.conversation-scroll > .message-row {
+  width: 100%;
+  max-width: var(--chat-column);
+  margin-left: auto;
+  margin-right: auto;
+  flex-shrink: 0;
+}
+
+.message-row.assistant {
+  padding-left: 0;
+}
+
+.message-row.assistant .message-bubble {
+  max-width: 100%;
+  width: 100%;
+}
+
+.composer-box,
+.permission-mode-note,
+.approval-panel > .approval-card {
+  width: 100%;
+  max-width: var(--chat-column);
+  margin-left: auto;
+  margin-right: auto;
+}
+
+.plan-card {
+  width: calc(100% - 48px);
+  max-width: var(--chat-column);
+  margin-left: auto;
+  margin-right: auto;
+}
+
+@media (max-width: 768px) {
+  .conversation-scroll {
+    padding: 20px 16px;
+  }
+}
