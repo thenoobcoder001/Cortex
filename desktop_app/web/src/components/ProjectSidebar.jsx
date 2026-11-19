@@ -27,6 +27,7 @@ export default function ProjectSidebar({
   handleDeleteChat,
   missingProjects = new Set(),
   handleRemoveProject,
+  handleOpenProject,
 }) {
   return (
     <aside className="sidebar">
@@ -53,7 +54,17 @@ export default function ProjectSidebar({
                 <button
                   type="button"
                   className="project-main"
-                  onClick={() => toggleRepo(project.path)}
+                  onClick={() => {
+                    // Clicking another project opens it (and shows its chats);
+                    // clicking the open one just folds or unfolds its chats.
+                    const isOpen = project.path === snapshot.config.repoRoot;
+                    if (!isOpen && !missing && handleOpenProject) {
+                      void handleOpenProject(project.path);
+                      if (!expandedRepos.has(project.path)) toggleRepo(project.path);
+                      return;
+                    }
+                    toggleRepo(project.path);
+                  }}
                   title={missing ? `Folder not found: ${project.path}` : project.path}
                 >
                   <span className="project-name">

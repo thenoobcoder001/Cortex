@@ -528,6 +528,7 @@ export default function App() {
           handleDeleteChat={chats.handleDeleteChat}
           missingProjects={projects.missingProjects}
           handleRemoveProject={handleRemoveSavedProject}
+          handleOpenProject={handleOpenSavedProject}
         />
 
         <main
