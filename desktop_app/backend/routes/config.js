@@ -12,8 +12,78 @@ function folderExists(target) {
   }
 }
 
+const os = require("node:os");
+
+// Folders that are never worth offering as a project.
+const SKIPPED_FOLDERS = new Set(["node_modules", "$recycle.bin", "system volume information", "windows", "programdata"]);
+const MAX_FOLDERS = 400;
+
+// Where browsing starts: the home folder, the projects already in use, and
+// (on Windows) each drive.
+function folderRoots(recentRepoRoots = []) {
+  const roots = [];
+  const add = (target, name) => {
+    if (target && folderExists(target) && !roots.some((root) => root.path === target)) {
+      roots.push({ name: name || path.basename(target) || target, path: target });
+    }
+  };
+  add(os.homedir(), "Home");
+  for (const repoRoot of recentRepoRoots) add(String(repoRoot || ""));
+  if (process.platform === "win32") {
+    for (const letter of "CDEFGHIJKLMNOPQRSTUVWXYZ") add(`${letter}:${path.sep}`, `${letter}:`);
+  } else {
+    add("/", "/");
+  }
+  return roots;
+}
+
+// The sub-folders of one folder: names only, never files, and nothing hidden.
+// `isProject` marks folders that look like a code project.
+function listFolders(target) {
+  if (!folderExists(target)) throw new Error("Folder not found.");
+  const resolved = path.resolve(target);
+  let entries = [];
+  try {
+    entries = fs.readdirSync(resolved, { withFileTypes: true });
+  } catch {
+    throw new Error("This folder cannot be opened.");
+  }
+  const folders = entries
+    .filter((entry) => entry.isDirectory() && !entry.name.startsWith(".") && !entry.name.startsWith("$") && !SKIPPED_FOLDERS.has(entry.name.toLowerCase()))
+    .map((entry) => entry.name)
+    .sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }))
+    .slice(0, MAX_FOLDERS)
+    .map((name) => {
+      const full = path.join(resolved, name);
+      const isProject = [".git", "package.json", "pyproject.toml", "Cargo.toml", "go.mod"].some((marker) => fs.existsSync(path.join(full, marker)));
+      return { name, path: full, isProject };
+    });
+  const parent = path.dirname(resolved);
+  return { path: resolved, name: path.basename(resolved) || resolved, parent: parent === resolved ? "" : parent, folders };
+}
+
 async function handle(ctx) {
   const { method, pathname, body, reply, service, isLocal } = ctx;
+
+  // Folder picker for adding a project from the phone, so nobody has to type
+  // a Windows path on a touch keyboard.
+  //   GET /api/folders          -> { roots: [{ name, path }] }
+  //   GET /api/folders?path=... -> { path, name, parent, folders: [{ name, path, isProject }] }
+  // Folder names only. A paired phone can already open any folder by typing
+  // its path, so this shows nothing it could not reach before.
+  if (method === "GET" && pathname === "/api/folders") {
+    const target = String(ctx.url?.searchParams?.get("path") || "").trim();
+    if (!target) {
+      reply(200, { roots: folderRoots(service.config?.recentRepoRoots || []) });
+      return true;
+    }
+    try {
+      reply(200, listFolders(target));
+    } catch (error) {
+      reply(404, { detail: String(error?.message || error) });
+    }
+    return true;
+  }
 
   if (method === "GET" && pathname === "/api/status") {
     const params = ctx.url?.searchParams;
@@ -70,4 +140,4 @@ async function handle(ctx) {
   return false;
 }
 
-module.exports = { handle, folderExists };
+module.exports = { handle, folderExists, folderRoots, listFolders };
