@@ -947,6 +947,7 @@ button:disabled {
 }
 
 .chat-rename-btn,
+.chat-settle-btn,
 .chat-delete-btn {
   width: 20px;
   height: 20px;
@@ -988,15 +989,57 @@ button:disabled {
 }
 
 .chat-sidebar-row:hover .chat-rename-btn,
+.chat-sidebar-row:hover .chat-settle-btn,
 .chat-sidebar-row:hover .chat-delete-btn,
 .chat-rename-btn:focus-visible,
+.chat-settle-btn:focus-visible,
 .chat-delete-btn:focus-visible {
   opacity: 1;
 }
 
-.chat-rename-btn:hover {
+.chat-rename-btn:hover,
+.chat-settle-btn:hover {
   background: var(--panel-strong);
   color: var(--text);
+}
+
+/* "Settled (N)": a quiet header row that folds the settled chats away. */
+.chat-settled-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  margin-top: 4px;
+  padding: 4px 12px 4px 8px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-faint);
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.chat-settled-toggle:hover,
+.chat-settled-toggle:focus-visible {
+  background: var(--panel-hover);
+  color: var(--text-muted);
+}
+
+.chat-settled-chevron {
+  flex: 0 0 auto;
+  transition: transform 0.15s ease;
+}
+
+.chat-settled-chevron.expanded {
+  transform: rotate(90deg);
+}
+
+/* Settled chats are dimmed; the open one stays fully readable. */
+.chat-sidebar-row.settled:not(.active) .chat-sidebar-item,
+.chat-sidebar-row.settled:not(.active) .chat-time {
+  opacity: 0.6;
 }
 
 .chat-delete-btn:hover {
@@ -3803,13 +3846,16 @@ button:disabled {
 }
 
 .chat-sidebar-row .chat-rename-btn,
+.chat-sidebar-row .chat-settle-btn,
 .chat-sidebar-row .chat-delete-btn {
   display: none;
 }
 
 .chat-sidebar-row:hover .chat-rename-btn,
+.chat-sidebar-row:hover .chat-settle-btn,
 .chat-sidebar-row:hover .chat-delete-btn,
 .chat-sidebar-row:focus-within .chat-rename-btn,
+.chat-sidebar-row:focus-within .chat-settle-btn,
 .chat-sidebar-row:focus-within .chat-delete-btn {
   display: inline-flex;
   opacity: 1;
@@ -3822,6 +3868,7 @@ button:disabled {
 
 @media (hover: none) {
   .chat-sidebar-row .chat-rename-btn,
+  .chat-sidebar-row .chat-settle-btn,
   .chat-sidebar-row .chat-delete-btn {
     display: inline-flex;
     opacity: 1;

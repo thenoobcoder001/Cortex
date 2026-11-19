@@ -127,8 +127,35 @@ export default function useChats({
     }
   };
 
+  // Settle (move out of the main list) or bring back a chat. Nothing is deleted.
+  const handleSettleChat = async (event, chat, settled, repoRoot = snapshot?.config?.repoRoot || "") => {
+    event.stopPropagation();
+    setError("");
+    try {
+      const nextSnapshot = await postJson("/api/chats/settle", {
+        chatId: chat.chatId,
+        repoRoot,
+        settled,
+      });
+      setSnapshot(nextSnapshot);
+      const normalizedRepoRoot = normalizeProject(repoRoot);
+      if (normalizedRepoRoot && normalizedRepoRoot !== activeRepoRoot) {
+        setProjectChats((current) => ({
+          ...current,
+          [normalizedRepoRoot]: (current[normalizedRepoRoot] || []).map((item) =>
+            item.chatId === chat.chatId ? { ...item, settled, settledAt: settled ? item.settledAt || "" : "" } : item,
+          ),
+        }));
+      }
+      void fetchProjectChats(repoRoot).catch(() => {});
+    } catch (nextError) {
+      setError(String(nextError));
+    }
+  };
+
   return {
     confirmDeleteChat,
+    handleSettleChat,
     handleActivateChat,
     handleCancelRenameChat,
     handleDeleteChat,

@@ -526,6 +526,7 @@ export default function App() {
           handleSubmitRenameChat={chats.handleSubmitRenameChat}
           handleCancelRenameChat={chats.handleCancelRenameChat}
           handleDeleteChat={chats.handleDeleteChat}
+          handleSettleChat={chats.handleSettleChat}
           missingProjects={projects.missingProjects}
           handleRemoveProject={handleRemoveSavedProject}
           handleOpenProject={handleOpenSavedProject}
