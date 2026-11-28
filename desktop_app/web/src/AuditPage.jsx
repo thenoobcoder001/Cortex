@@ -30,7 +30,8 @@ function EntrySubject({ entry }) {
   return <span>{entry.detail || "No additional details"}</span>;
 }
 
-export default function AuditPage({ backendUrl, repoRoot, onBack }) {
+// `focusSeq`: an entry to scroll to and highlight (opened from a chat step).
+export default function AuditPage({ backendUrl, repoRoot, onBack, focusSeq = null }) {
   const [entries, setEntries] = useState([]);
   const [chain, setChain] = useState({ ok: true, brokenAtSeq: null });
   const [action, setAction] = useState("");
@@ -60,6 +61,11 @@ export default function AuditPage({ backendUrl, repoRoot, onBack }) {
   }, [action, backendUrl, provider, repoRoot]);
 
   useEffect(() => { void loadEntries(); }, [loadEntries]);
+
+  useEffect(() => {
+    if (loading || !Number.isInteger(focusSeq)) return;
+    document.getElementById(`audit-entry-${focusSeq}`)?.scrollIntoView({ block: "center" });
+  }, [entries, focusSeq, loading]);
 
   const providers = useMemo(
     () => [...new Set(entries.map((entry) => entry.provider).filter(Boolean))].sort(),
@@ -145,10 +151,10 @@ export default function AuditPage({ backendUrl, repoRoot, onBack }) {
               <>
                 <h2>No agent actions yet</h2>
                 <p>
-                  File changes from every finished chat turn show up here, including Claude Code and Codex turns: Cortex compares the
-                  project before and after each turn. Commands are logged when they run in the built-in terminal or through Cortex's
-                  own tools (API-key models); commands Claude Code or Codex run inside their own CLI are not. Blocked attempts are
-                  logged too. Each event is chained to the one before it, so any later edit to the log is detected.
+                  Every command an agent runs shows up here, in every permission mode, along with file changes from each finished
+                  chat turn (Cortex compares the project before and after the turn), approvals, and commands from the built-in
+                  terminal. Blocked attempts are logged too. Each event is chained to the one before it, so any later edit to the
+                  log is detected.
                 </p>
               </>
             )}
@@ -159,7 +165,11 @@ export default function AuditPage({ backendUrl, repoRoot, onBack }) {
           const Icon = ICONS[auditActionInfo(entry.action)?.icon];
           const StatusIcon = STATUS_ICONS[entryStatus];
           return (
-            <article className={`audit-event audit-event--${entryStatus}`} key={entry.hash || `${entry.ts}-${entry.seq}`}>
+            <article
+              className={`audit-event audit-event--${entryStatus}${entry.seq === focusSeq ? " audit-event--focused" : ""}`}
+              key={entry.hash || `${entry.ts}-${entry.seq}`}
+              id={`audit-entry-${entry.seq}`}
+            >
               <div className={`audit-event-marker audit-event-marker--${entryStatus === "ok" ? "success" : "failure"}`} />
               <div className="audit-event-body">
                 <div className="audit-event-heading">

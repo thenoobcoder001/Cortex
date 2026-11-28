@@ -43,6 +43,8 @@ export default function App() {
   const [error, setError] = useState("");
   const [repoDraft, setRepoDraft] = useState("");
   const [currentScreen, setCurrentScreen] = useState("chat");
+  // Audit entry to scroll to when the audit page opens from a chat step.
+  const [auditFocusSeq, setAuditFocusSeq] = useState(null);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [settingsSection, setSettingsSection] = useState("general");
@@ -442,7 +444,11 @@ export default function App() {
       <AuditPage
         backendUrl={backendUrl}
         repoRoot={snapshot.config.repoRoot}
-        onBack={() => setCurrentScreen("chat")}
+        focusSeq={auditFocusSeq}
+        onBack={() => {
+          setAuditFocusSeq(null);
+          setCurrentScreen("chat");
+        }}
       />
       {palette}
       </>
@@ -566,6 +572,10 @@ export default function App() {
             activePendingTurn={activePendingTurn}
             copyText={copyText}
             displayMessages={displayMessages}
+            onOpenAudit={(seq) => {
+              setAuditFocusSeq(seq);
+              setCurrentScreen("audit");
+            }}
             onOpenTurnDiff={diffPanel.openTurn}
             openTurnId={diffPanel.target?.turnId || ""}
             onPickStarter={(prompt) => {
