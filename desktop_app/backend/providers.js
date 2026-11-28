@@ -611,14 +611,16 @@ class CodexProvider {
         settlePendingWithError(error);
         reject(error);
       });
+      // The app-server exiting before turn/completed always ends the turn
+      // (once it has resolved, reject is a no-op). Stopped mid-reply used to
+      // fall through here when some text had already streamed, and the
+      // request then waited forever.
       child.once("exit", (code, signal) => {
-        if (pending.size > 0 || !assistantText) {
-          const error = aborted
-            ? new InterruptError("Request interrupted.", assistantText)
-            : new Error(stderr.trim() || `codex app-server exited (code=${code ?? "null"}, signal=${signal ?? "null"}).`);
-          settlePendingWithError(error);
-          reject(error);
-        }
+        const error = aborted
+          ? new InterruptError("Request interrupted.", assistantText)
+          : new Error(stderr.trim() || `codex app-server exited before the turn finished (code=${code ?? "null"}, signal=${signal ?? "null"}).`);
+        settlePendingWithError(error);
+        reject(error);
       });
     });
 
