@@ -36,6 +36,14 @@ export default function ModelPicker({
     ? activeGroupModels.filter((m) => m.subGroup === (hoveredModelSubGroup || subGroups[0]))
     : activeGroupModels;
 
+  // "Codex · gpt-6-luna · Medium": the button names the exact model in use, not just the provider.
+  const selectedModel = modelGroups.flatMap(([, models]) => models).find((model) => model.id === selectedModelId);
+  const selectedDetail = selectedModel
+    ? selectedModel.subGroup
+      ? [selectedModel.subGroup, selectedModel.label.split("·")[1]?.trim()].filter(Boolean).join(" · ")
+      : selectedModel.id.replace(/^codex:|^agy:|^claude:|^hermes:/, "")
+    : "";
+
   return (
     <div className="model-picker">
       <button
@@ -45,7 +53,12 @@ export default function ModelPicker({
         title={selectedModelId}
         onClick={onToggle}
       >
-        <span>{activeModelParent}</span>
+        <span className="model-picker-label">
+          <span>{activeModelParent}</span>
+          {selectedDetail && selectedDetail !== activeModelParent && (
+            <span className="model-picker-detail">{selectedDetail}</span>
+          )}
+        </span>
         <ChevronUp size={14} className={modelMenuOpen ? "model-picker-caret open" : "model-picker-caret"} aria-hidden="true" />
       </button>
       {modelMenuOpen &&
