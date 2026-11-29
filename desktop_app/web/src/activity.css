@@ -109,6 +109,16 @@
   flex: none;
 }
 
+/* Status sits last so the ticks line up down the right edge, whether or
+   not a step has an audit link or a duration. */
+.activity-step-meta .activity-audit-link {
+  order: -2;
+}
+
+.activity-step-meta .activity-step-duration {
+  order: -1;
+}
+
 .activity-step-ok {
   color: var(--success);
 }

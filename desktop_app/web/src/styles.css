@@ -1517,19 +1517,41 @@ button:disabled {
   animation: slideUp 0.3s ease-out;
 }
 
-.message-actions {
+/* Under each message: the turn's file-change chip (always shown) and a Copy
+   button that only appears while the message is hovered or focused. */
+.message-footer {
   display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 26px;
+  margin-top: 6px;
+}
+
+.message-row.user .message-footer {
   justify-content: flex-end;
-  margin-bottom: 8px;
+}
+
+.message-footer .turn-changes-summary {
+  margin-top: 0;
 }
 
 .message-copy-btn {
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: var(--surface-muted);
-  color: var(--text-muted);
-  padding: 4px 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-faint);
+  padding: 4px 8px;
   font-size: 12px;
+  opacity: 0;
+  transition: opacity 120ms ease, color 120ms ease, background 120ms ease;
+}
+
+.message-row:hover .message-copy-btn,
+.message-copy-btn:focus-visible {
+  opacity: 1;
 }
 
 .message-copy-btn:hover {
@@ -1537,12 +1559,24 @@ button:disabled {
   color: var(--text);
 }
 
+@media (hover: none) {
+  .message-copy-btn {
+    opacity: 1;
+  }
+}
+
 .message-row.user .message-bubble {
-  padding: 12px 18px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  max-width: min(85%, 720px);
+}
+
+.message-row.user .message-content {
+  padding: 10px 16px;
   border-radius: 14px;
   background: var(--panel-strong);
   color: var(--text);
-  box-shadow: none;
 }
 
 .message-row.assistant .message-bubble {
@@ -1559,16 +1593,12 @@ button:disabled {
   line-height: 1.7;
 }
 
-.message-row.user .message-content pre {
-  margin: 0;
+/* What the user typed reads as a message, not as code. */
+.message-user-text {
   white-space: pre-wrap;
-  word-break: break-word;
-  font-family: var(--font-mono);
-  font-size: 14px;
-  background: transparent;
-  border: none;
-  padding: 0;
-  color: inherit;
+  overflow-wrap: anywhere;
+  font-size: 15px;
+  line-height: 1.55;
 }
 
 .message-row.pending {
