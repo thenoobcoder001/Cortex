@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef } from "react";
 import { ArrowUp, Square } from "lucide-react";
 import { PERMISSION_MODE_OPTIONS, PROMPT_PRESETS } from "../app/constants.js";
 import { providerCliCommand } from "../app/utils.js";
@@ -32,13 +33,25 @@ export default function ComposerPanel({
   permissionModeInfo,
   promptPreset,
 }) {
+  // The box starts one line tall and grows with the draft (CSS caps the height).
+  const textareaRef = useRef(null);
+  useLayoutEffect(() => {
+    const node = textareaRef.current;
+    if (!node) return;
+    node.style.height = "auto";
+    node.style.height = `${node.scrollHeight}px`;
+  }, [draft]);
+
   return (
     <div
       className="composer-panel"
       onMouseDown={(event) => event.stopPropagation()}
       onClick={(event) => event.stopPropagation()}
     >
+      <div className="composer-box" onClick={() => textareaRef.current?.focus()}>
       <textarea
+        ref={textareaRef}
+        rows={1}
         value={draft}
         onMouseDown={(event) => event.stopPropagation()}
         onClick={(event) => event.stopPropagation()}
@@ -60,7 +73,7 @@ export default function ComposerPanel({
         }
       />
       <div className="composer-footer">
-        <div className="composer-controls">
+        <div className="composer-controls" onClick={(event) => event.stopPropagation()}>
           <select
             value={promptPreset || "code"}
             onChange={(event) => void onPromptPresetChange(event.target.value)}
@@ -121,6 +134,7 @@ export default function ComposerPanel({
             {terminalViewMode === "live" && terminalPanelOpen ? "Run" : "Send"}
           </button>
         )}
+      </div>
       </div>
       {permissionModeInfo?.note ? (
         <div className="permission-mode-note" role="note">{permissionModeInfo.note}</div>
