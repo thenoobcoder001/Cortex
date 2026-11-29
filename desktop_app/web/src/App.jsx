@@ -36,6 +36,9 @@ import useStreamingSend from "./hooks/useStreamingSend.js";
 import useTerminal from "./hooks/useTerminal.js";
 import useUpdateBanner from "./hooks/useUpdateBanner.js";
 
+// Matches the stylesheet breakpoint where the sidebar becomes a drawer.
+const NARROW_WINDOW_QUERY = "(max-width: 1040px)";
+
 export default function App() {
   const scrollRef = useRef(null);
   const [backendUrl, setBackendUrl] = useState("");
@@ -45,7 +48,14 @@ export default function App() {
   const [currentScreen, setCurrentScreen] = useState("chat");
   // Audit entry to scroll to when the audit page opens from a chat step.
   const [auditFocusSeq, setAuditFocusSeq] = useState(null);
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  // On a narrow window the sidebar is a drawer over the chat: closed until asked for.
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => window.matchMedia(NARROW_WINDOW_QUERY).matches);
+  useEffect(() => {
+    const narrow = window.matchMedia(NARROW_WINDOW_QUERY);
+    const sync = (event) => setSidebarCollapsed(event.matches);
+    narrow.addEventListener("change", sync);
+    return () => narrow.removeEventListener("change", sync);
+  }, []);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [settingsSection, setSettingsSection] = useState("general");
 
@@ -520,7 +530,12 @@ export default function App() {
           handleRemoveProject={handleRemoveSavedProject}
         />
 
-        <main className="chat-area">
+        <main
+          className="chat-area"
+          onClick={() => {
+            if (window.matchMedia(NARROW_WINDOW_QUERY).matches) setSidebarCollapsed(true);
+          }}
+        >
 
           <div className="chat-main">
           {error && <div className="error-banner">{error}</div>}
