@@ -70,7 +70,7 @@ export default function useStreamingSend({
     // Optimistically clear all loading indicators immediately
     setPendingTurns((current) => {
       if (!current[activeChatId]) return current;
-      return { ...current, [activeChatId]: { ...current[activeChatId], running: false } };
+      return { ...current, [activeChatId]: { ...current[activeChatId], running: false, stoppedAt: Date.now() } };
     });
     setSendingChatIds((current) => current.filter((id) => id !== activeChatId));
     setSnapshot((current) => {

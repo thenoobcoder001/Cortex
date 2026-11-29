@@ -18,7 +18,10 @@ const KIND_ICONS = {
   plan: ListChecks,
 };
 
-function StepStatus({ step }) {
+function StepStatus({ step, live }) {
+  if (step.status === "running" && !live) {
+    return <span className="activity-step-status" title="The turn was stopped before this step finished"><CircleHelp size={13} aria-hidden="true" />stopped</span>;
+  }
   if (step.status === "running") return <Loader2 size={13} className="activity-spin" aria-label="Running" />;
   if (step.status === "failed") {
     return (
@@ -40,7 +43,8 @@ function StepStatus({ step }) {
 // What the agent did during one turn: a "Working for 12s" line with the
 // current step while it runs, then a collapsed "Worked for 41s · ran 2
 // commands, made 1 edit" summary. Each command links to its audit entry.
-export default function ActivityLog({ activity, onOpenAudit }) {
+// `stopped`: the user pressed Stop during this turn.
+export default function ActivityLog({ activity, onOpenAudit, stopped = false }) {
   const steps = Array.isArray(activity?.steps) ? activity.steps : [];
   const live = Boolean(activity?.live);
   const [open, setOpen] = useState(false);
@@ -73,7 +77,9 @@ export default function ActivityLog({ activity, onOpenAudit }) {
         {live
           ? <Loader2 size={14} className="activity-spin" aria-hidden="true" />
           : <ChevronRight size={14} className={`activity-chevron${open ? " open" : ""}`} aria-hidden="true" />}
-        <span className="activity-summary-time">{live ? `Working for ${elapsed}` : `Worked for ${elapsed}`}</span>
+        <span className="activity-summary-time">
+          {live ? `Working for ${elapsed}` : stopped ? `Stopped after ${elapsed}` : `Worked for ${elapsed}`}
+        </span>
         {summary && <span className="activity-summary-detail">· {summary}</span>}
       </button>
 
@@ -83,7 +89,7 @@ export default function ActivityLog({ activity, onOpenAudit }) {
           <span className={current.kind === "command" ? "activity-step-label activity-step-label--code" : "activity-step-label"} title={current.label}>
             {current.label}
           </span>
-          <StepStatus step={current} />
+          <StepStatus step={current} live={live} />
         </div>
       )}
 
@@ -98,7 +104,7 @@ export default function ActivityLog({ activity, onOpenAudit }) {
                   {step.label}
                 </span>
                 <span className="activity-step-meta">
-                  <StepStatus step={step} />
+                  <StepStatus step={step} live={live} />
                   {step.status !== "running" && Number.isFinite(step.durationMs) && step.durationMs >= 1000 && (
                     <span className="activity-step-duration">{formatDuration(step.durationMs)}</span>
                   )}
