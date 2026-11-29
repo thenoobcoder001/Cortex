@@ -2200,14 +2200,19 @@ button:disabled {
 }
 
 .plan-card {
-  margin: 16px 24px 0;
-  padding: 18px;
+  margin: 12px 24px 0;
+  padding: 6px 8px 6px 6px;
   border: 1px solid var(--border);
-  border-radius: 18px;
+  border-radius: 12px;
   background: var(--surface-raised);
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.plan-card.open {
+  padding-bottom: 10px;
 }
 
 .terminal-panel {
@@ -2366,38 +2371,85 @@ button:disabled {
 .plan-card-header {
   display: flex;
   justify-content: space-between;
-  gap: 14px;
-  align-items: flex-start;
+  gap: 10px;
+  align-items: center;
+  min-width: 0;
+}
+
+.plan-card-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 6px 8px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.plan-card-toggle:hover {
+  background: var(--panel-hover);
+  color: var(--text);
+}
+
+.plan-card-toggle > svg {
+  flex: none;
+}
+
+.plan-card-chevron {
+  transition: transform 0.15s ease;
+}
+
+.plan-card-chevron.open {
+  transform: rotate(90deg);
 }
 
 .plan-card-label {
+  flex: none;
   color: var(--text-faint);
   font-size: 12px;
 }
 
 .plan-card-title {
-  margin-top: 6px;
-  font-size: 18px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text);
+  font-size: 13px;
   font-weight: 600;
 }
 
 .plan-card-actions {
   display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-  justify-content: flex-end;
+  gap: 4px;
+  flex: none;
+  align-items: center;
+}
+
+.plan-card-actions .secondary-button {
+  padding: 6px 12px;
+  font-size: 13px;
 }
 
 .plan-card-path {
+  padding: 0 8px;
   font-family: var(--font-mono);
   font-size: 12px;
-  color: var(--text-muted);
-  word-break: break-all;
+  color: var(--text-faint);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .plan-card-preview {
-  margin: 0;
-  max-height: 220px;
+  margin: 0 2px;
+  max-height: min(40vh, 320px);
   overflow: auto;
   padding: 12px 14px;
   border-radius: 14px;

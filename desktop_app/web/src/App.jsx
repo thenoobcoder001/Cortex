@@ -572,6 +572,7 @@ export default function App() {
           />
           {activePlan && (
             <PlanCard
+              key={activePlan.path}
               activePlan={activePlan}
               copyText={copyText}
               handleOpenLocalFile={handleOpenLocalFile}
