@@ -1767,7 +1767,22 @@ button:disabled {
   color: var(--text);
 }
 
+/* One box holds the message and its controls, so the composer reads as a
+   single input instead of a text area with a toolbar under it. */
+.composer-box {
+  border: 1px solid var(--border-strong);
+  border-radius: 14px;
+  background: var(--bg-soft);
+  cursor: text;
+  transition: border-color 0.12s ease;
+}
+
+.composer-box:focus-within {
+  border-color: var(--accent-warm);
+}
+
 .composer-panel textarea {
+  display: block;
   width: 100%;
   min-height: 46px;
   max-height: min(40vh, 320px);
@@ -1792,6 +1807,7 @@ button:disabled {
   cursor: default;
 }
 
+/* Controls shrink before they wrap, and Send never drops to its own line. */
 .composer-controls {
   display: flex;
   flex: 1 1 0;
@@ -1855,22 +1871,7 @@ button:disabled {
   align-self: center;
 }
 
-/* One box holds the message and its controls, so the composer reads as a
-   single input instead of a text area with a toolbar under it. */
-.composer-box {
-  border: 1px solid var(--border-strong);
-  border-radius: 14px;
-  background: var(--bg-soft);
-  cursor: text;
-  transition: border-color 0.12s ease;
-}
-
-.composer-box:focus-within {
-  border-color: var(--accent-warm);
-}
-
 .model-picker-trigger {
-  display: block;
   min-width: 132px;
   height: 42px;
   display: inline-flex;
@@ -1886,7 +1887,6 @@ button:disabled {
 .model-picker-caret {
   color: var(--text-faint);
   transition: transform 0.18s ease;
-/* Controls shrink before they wrap, and Send never drops to its own line. */
 }
 
 .model-picker-caret.open {
@@ -3164,9 +3164,10 @@ button:disabled {
 }
 
 @media (max-width: 1040px) {
-  .workspace-body {
+  .workspace-body,
+  .sidebar-collapsed .workspace-body {
     grid-template-columns: 1fr;
-    grid-template-rows: auto 1fr;
+    position: relative;
   }
 
   .app-navbar-brand {
@@ -3177,18 +3178,22 @@ button:disabled {
     border-right: none;
   }
 
+  /* On a narrow window the project list is a drawer over the chat, so it
+     never takes height or width away from the conversation. */
   .sidebar {
-    border-right: none;
-    border-bottom: 1px solid var(--border);
-    max-height: 40vh;
-    width: 100% !important;
+    position: absolute;
+    top: 0;
+    left: 0;
+    bottom: 0;
+    z-index: 40;
+    width: min(320px, 86vw);
+    box-shadow: 16px 0 40px rgba(0, 0, 0, 0.28);
+    transform: translateX(0);
   }
 
   .sidebar-collapsed .sidebar {
-    max-height: 0;
-    padding-top: 0;
-    padding-bottom: 0;
-    border-bottom: none;
+    transform: translateX(-105%);
+    box-shadow: none;
   }
 }
 

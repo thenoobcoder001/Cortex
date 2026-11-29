@@ -9,6 +9,46 @@
   grid-template-columns: 0px minmax(0, 1fr) var(--diff-panel-width, min(620px, 45vw));
 }
 
+/* The sidebar column follows the same breakpoints as the navbar brand. */
+@media (min-width: 1500px) {
+  .workspace-body.has-diff-panel {
+    grid-template-columns: 360px minmax(0, 1fr) var(--diff-panel-width, min(620px, 45vw));
+  }
+}
+
+/* Below this width three columns leave the chat too narrow to read, so the
+   diff slides over the chat instead of taking a column from it. */
+@media (max-width: 1300px) {
+  .workspace-body {
+    position: relative;
+  }
+
+  .workspace-body.has-diff-panel {
+    grid-template-columns: 280px minmax(0, 1fr);
+  }
+
+  .sidebar-collapsed .workspace-body.has-diff-panel {
+    grid-template-columns: 0px minmax(0, 1fr);
+  }
+
+  .workspace-body.has-diff-panel .tdiff-panel {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 30;
+    width: min(100%, 640px);
+    box-shadow: -16px 0 40px rgba(0, 0, 0, 0.28);
+  }
+}
+
+@media (max-width: 1040px) {
+  .workspace-body.has-diff-panel,
+  .sidebar-collapsed .workspace-body.has-diff-panel {
+    grid-template-columns: 1fr;
+  }
+}
+
 .turn-changes-summary {
   display: inline-flex;
   align-items: center;
