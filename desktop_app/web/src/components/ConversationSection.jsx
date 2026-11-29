@@ -1,4 +1,4 @@
-import { Bug, Compass, FlaskConical, ListChecks } from "lucide-react";
+import { Bug, Compass, Copy, FlaskConical, ListChecks } from "lucide-react";
 import ActivityLog from "./ActivityLog.jsx";
 import MarkdownMessage from "./MarkdownMessage.jsx";
 import TurnChangesSummary from "./TurnChangesSummary.jsx";
@@ -65,30 +65,35 @@ export default function ConversationSection({
               {message.role === "assistant" && message.activity && (
                 <ActivityLog activity={message.activity} onOpenAudit={onOpenAudit} stopped={Boolean(message.incomplete) || message.live === false} />
               )}
-              {message.role === "assistant" && String(message.content || "").trim() && (
-                <div className="message-actions">
-                  <button
-                    type="button"
-                    className="message-copy-btn"
-                    onClick={() => void copyText(String(message.content || ""), "Response copied")}
-                  >
-                    Copy
-                  </button>
-                </div>
-              )}
               <div className="message-content">
                 {message.role === "assistant" ? (
                   <MarkdownMessage content={message.content} />
                 ) : (
-                  <pre>{String(message.content || "")}</pre>
+                  <div className="message-user-text">{String(message.content || "")}</div>
                 )}
               </div>
-              {message.role === "assistant" && message.turnChanges && (
-                <TurnChangesSummary
-                  turn={message.turnChanges}
-                  active={openTurnId === message.turnChanges.id}
-                  onOpen={onOpenTurnDiff}
-                />
+              {!message.pending && String(message.content || "").trim() && (
+                <div className="message-footer">
+                  {message.role === "assistant" && message.turnChanges && (
+                    <TurnChangesSummary
+                      turn={message.turnChanges}
+                      active={openTurnId === message.turnChanges.id}
+                      onOpen={onOpenTurnDiff}
+                    />
+                  )}
+                  <button
+                    type="button"
+                    className="message-copy-btn"
+                    onClick={() => void copyText(
+                      String(message.content || ""),
+                      message.role === "assistant" ? "Response copied" : "Message copied",
+                    )}
+                    title={message.role === "assistant" ? "Copy this reply" : "Copy this message"}
+                  >
+                    <Copy size={13} aria-hidden="true" />
+                    Copy
+                  </button>
+                </div>
               )}
             </div>
           </div>
