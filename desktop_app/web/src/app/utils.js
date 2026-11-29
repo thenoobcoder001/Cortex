@@ -242,7 +242,15 @@ export function buildDisplayMessages(messages, pendingTurn) {
       role: "assistant",
       content: pendingTurn.assistantText || "",
       // `live`: the step log shows "Working for …" and the current step.
-      activity: pendingSteps.length ? { steps: pendingSteps, startedAt: pendingTurn.startedAt, live: true } : undefined,
+      // Once stopped, it shows the time up to the Stop click.
+      activity: pendingSteps.length
+        ? {
+          steps: pendingSteps,
+          startedAt: pendingTurn.startedAt,
+          live: Boolean(pendingTurn.running),
+          durationMs: pendingTurn.running ? undefined : (pendingTurn.stoppedAt || Date.now()) - (pendingTurn.startedAt || Date.now()),
+        }
+        : undefined,
       live: Boolean(pendingTurn.running),
     });
   }

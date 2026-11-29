@@ -13,6 +13,7 @@ const {
   unwrapShell,
 } = require("../activity");
 const { DesktopSessionService } = require("../sessionService");
+const { InterruptError } = require("../providers");
 
 const ROOT = path.resolve(os.tmpdir(), "repo");
 
@@ -220,4 +221,54 @@ test("a turn without steps saves no activity field", async () => {
   const chatId = events.find((event) => event.chatId)?.chatId;
   assert.equal(service.chatStore.loadChat(chatId).messages.at(-1).activity, undefined);
   assert.equal(service.auditStore.list({ action: "run_command" }).reverse().length, 0);
+});
+
+// Edits a file and starts a command, then the user presses Stop.
+class StoppedCli extends StepsCli {
+  constructor(repoRoot) {
+    super([]);
+    this.repoRoot = repoRoot;
+  }
+
+  async chatCompletionStreamRaw(messages, _model, options) {
+    this.calls.push(messages);
+    options.onEvent?.("tool_call", { id: "e1", kind: "edit", label: "Edited a.txt" });
+    fs.writeFileSync(path.join(this.repoRoot, "a.txt"), "changed\n");
+    options.onEvent?.("tool_result", { id: "e1", ok: true });
+    options.onEvent?.("tool_call", { id: "c1", kind: "command", label: "npm run dev", command: "npm run dev" });
+    throw new InterruptError("Request interrupted.", "Starting the dev server");
+  }
+}
+
+test("Stop: the partial reply and its steps are saved, and edits made before Stop are audited", async () => {
+  const repoRoot = fs.mkdtempSync(path.join(os.tmpdir(), "cortex-activity-"));
+  fs.writeFileSync(path.join(repoRoot, "a.txt"), "original\n");
+  const stopped = new StoppedCli(repoRoot);
+  const idle = new StepsCli([]);
+  const service = new DesktopSessionService({
+    config: new MemoryConfig(repoRoot),
+    repoRoot,
+    codexProvider: stopped,
+    claudeProvider: idle,
+    agyProvider: idle,
+    hermesProvider: idle,
+    groqProvider: idle,
+    geminiProvider: idle,
+  });
+
+  const events = await Array.fromAsync(service.sendMessageEvents("start the dev server", { repoRoot, model: "codex:gpt-6-luna", permissionMode: "full-access" }));
+  const chatId = events.find((event) => event.chatId)?.chatId;
+  const interrupted = events.find((event) => event.type === "interrupted");
+  assert.ok(interrupted, "the stream still ends with 'interrupted'");
+
+  const reply = service.chatStore.loadChat(chatId).messages.at(-1);
+  assert.equal(reply.role, "assistant");
+  assert.equal(reply.content, "Starting the dev server");
+  assert.equal(reply.incomplete, true);
+  assert.deepEqual(reply.activity.steps.map((s) => [s.label, s.status]), [["Edited a.txt", "done"], ["npm run dev", "unknown"]]);
+  assert.equal(reply.turnChanges?.files, 1, "the edit is in the turn's diff");
+
+  const entries = service.auditStore.list({ limit: 50 }).reverse();
+  assert.ok(entries.some((e) => e.action === "edit" && e.path === "a.txt"), "edit before Stop is audited");
+  assert.ok(entries.some((e) => e.action === "run_command" && e.command === "npm run dev" && /not reported/.test(e.detail)));
 });

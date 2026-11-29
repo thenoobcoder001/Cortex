@@ -327,12 +327,15 @@ async function *sendMessageEvents(service, text, { chatId = null, repoRoot = nul
   };
   let bridgeToken = "";
 
-  const finishTurn = (finalText, changes) => {
-    const plan = shouldCreatePlan ? buildPlanMeta(requestChatStore, chatId, message, finalText) : existingPlan;
+  // `incomplete`: the user pressed Stop; the partial reply is kept as is.
+  const finishTurn = (finalText, changes, { incomplete = false } = {}) => {
+    const plan = shouldCreatePlan && !incomplete ? buildPlanMeta(requestChatStore, chatId, message, finalText) : existingPlan;
+    const reply = assistantReply(finalText, changes.turn, requestModel, activity);
+    if (incomplete) reply.incomplete = true;
     return service.saveCompletedChat({
       chatStore: requestChatStore,
       chatId,
-      messages: [...baseMessages, assistantReply(finalText, changes.turn, requestModel, activity)],
+      messages: [...baseMessages, reply],
       model: requestModel,
       providerState: changes.providerState,
       permissionMode: requestPermissionMode,
@@ -481,10 +484,28 @@ async function *sendMessageEvents(service, text, { chatId = null, repoRoot = nul
     service.requestRegistry.finish(chatId);
     service.clearActiveRun(chatId);
     if (isInterruptError(error)) {
+      // What the agent did before Stop still counts: its file changes go in
+      // the audit and the turn's diff (otherwise the next turn's "before"
+      // snapshot would swallow them unaudited), and the partial reply and
+      // its steps are saved with the chat.
+      let snapshot = null;
+      try {
+        const { changes: finalChanges, turn } = service.finishTurnChanges(requestRepoRoot, repoStateBefore, auditMeta, { chatId });
+        const partial = String(error.partialText || "").trim();
+        if (partial || activity.size || turn) {
+          snapshot = finishTurn(partial || "(Stopped before replying.)", {
+            providerState: { ...existingProviderState },
+            finalChanges,
+            turn,
+          }, { incomplete: true });
+        }
+      } catch {
+        // Saving the partial turn must never hide the interrupt itself.
+      }
       yield service.event("interrupted", {
         chatId,
         partialText: String(error.partialText || ""),
-        snapshot: service.snapshot(),
+        snapshot: snapshot || service.snapshot(),
       });
       return;
     }

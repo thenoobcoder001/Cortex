@@ -63,7 +63,7 @@ export default function ConversationSection({
           >
             <div className="message-bubble">
               {message.role === "assistant" && message.activity && (
-                <ActivityLog activity={message.activity} onOpenAudit={onOpenAudit} />
+                <ActivityLog activity={message.activity} onOpenAudit={onOpenAudit} stopped={Boolean(message.incomplete) || message.live === false} />
               )}
               {message.role === "assistant" && String(message.content || "").trim() && (
                 <div className="message-actions">
