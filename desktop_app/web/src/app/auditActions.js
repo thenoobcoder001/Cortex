@@ -64,3 +64,69 @@ export function middleTruncate(text, max = 72) {
   const tail = keep - head;
   return `${value.slice(0, head)}…${value.slice(value.length - tail)}`;
 }
+
+// Agents wrap commands in a shell: Codex on Windows records
+//   "C:\...\powershell.exe" -Command 'npm test'
+// and elsewhere  /bin/bash -lc 'ls'. The page shows the command the agent
+// meant (`text`) and names the shell; the recorded line stays available.
+// Mirrors unwrapShell() in backend/activity.js.
+const SHELL_WRAPPERS = [
+  { shell: "PowerShell", pattern: /^"?[^"\s]*?(?:powershell|pwsh)(?:\.exe)?"?\s+(?:-NoProfile\s+)?-Command\s+([\s\S]+)$/i },
+  { shell: "bash", pattern: /^"?[^"\s]*?(?:bash|sh|zsh)(?:\.exe)?"?\s+-l?c\s+([\s\S]+)$/i },
+  { shell: "cmd", pattern: /^"?[^"\s]*?cmd(?:\.exe)?"?\s+\/[cC]\s+([\s\S]+)$/ },
+];
+
+export function displayCommand(command) {
+  const raw = String(command ?? "").trim();
+  for (const { shell, pattern } of SHELL_WRAPPERS) {
+    const match = raw.match(pattern);
+    if (!match) continue;
+    const inner = match[1].trim();
+    const quote = inner[0];
+    if (quote === "'" && inner.endsWith("'") && inner.length >= 2) return { text: inner.slice(1, -1), shell, raw };
+    if (quote === '"' && inner.endsWith('"') && inner.length >= 2) {
+      return { text: inner.slice(1, -1).replace(/\\(["\\])/g, "$1"), shell, raw };
+    }
+    return { text: inner, shell, raw };
+  }
+  return { text: raw, shell: "", raw };
+}
+
+// True when every word of the query appears somewhere in the entry.
+export function matchesAuditSearch(entry, query) {
+  const words = String(query || "").toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return true;
+  const haystack = [
+    auditEntryLabel(entry), entry?.command, entry?.path, entry?.old_path, entry?.new_path,
+    entry?.detail, entry?.provider, entry?.model, entry?.source, entry?.seq != null ? `#${entry.seq}` : "",
+  ].filter(Boolean).join("\n").toLowerCase();
+  return words.every((word) => haystack.includes(word));
+}
+
+function dayKey(date) {
+  return `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
+}
+
+// "Today", "Yesterday", or "13 Nov 2026" in the reader's local time.
+export function auditDayLabel(ts, now = new Date()) {
+  const date = new Date(ts);
+  if (Number.isNaN(date.getTime())) return "Unknown date";
+  if (dayKey(date) === dayKey(now)) return "Today";
+  const yesterday = new Date(now);
+  yesterday.setDate(now.getDate() - 1);
+  if (dayKey(date) === dayKey(yesterday)) return "Yesterday";
+  return date.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+}
+
+// Keeps the order it is given and splits it into runs of the same local day:
+// [{ label, entries }].
+export function groupAuditByDay(entries, now = new Date()) {
+  const groups = [];
+  for (const entry of entries || []) {
+    const label = auditDayLabel(entry.ts, now);
+    const last = groups[groups.length - 1];
+    if (last && last.label === label) last.entries.push(entry);
+    else groups.push({ label, entries: [entry] });
+  }
+  return groups;
+}
