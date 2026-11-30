@@ -73,3 +73,50 @@ test("middleTruncate keeps the start and the file name", async () => {
   assert.ok(short.includes("…"));
   assert.equal(middleTruncate(null, 10), "");
 });
+
+test("displayCommand shows the command inside a shell wrapper and keeps the recorded line", async () => {
+  const { displayCommand } = await load();
+  const recorded = String.raw`"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command 'node --test'`;
+  assert.deepEqual(displayCommand(recorded), { text: "node --test", shell: "PowerShell", raw: recorded });
+  assert.equal(
+    displayCommand(String.raw`pwsh -NoProfile -Command "node -e \"console.log(1)\""`).text,
+    `node -e "console.log(1)"`,
+  );
+  assert.deepEqual(displayCommand("/bin/bash -lc 'ls -la'"), { text: "ls -la", shell: "bash", raw: "/bin/bash -lc 'ls -la'" });
+  assert.equal(displayCommand("cmd.exe /c dir").shell, "cmd");
+  // A plain command is shown as recorded.
+  assert.deepEqual(displayCommand("git status"), { text: "git status", shell: "", raw: "git status" });
+  assert.deepEqual(displayCommand(null), { text: "", shell: "", raw: "" });
+});
+
+test("matchesAuditSearch needs every word, across command, path and label", async () => {
+  const { matchesAuditSearch } = await load();
+  const entry = { action: "run_command", command: "npm test", provider: "Codex", seq: 18, success: true };
+  assert.ok(matchesAuditSearch(entry, ""));
+  assert.ok(matchesAuditSearch(entry, "NPM"));
+  assert.ok(matchesAuditSearch(entry, "ran codex"));
+  assert.ok(matchesAuditSearch(entry, "#18"));
+  assert.ok(!matchesAuditSearch(entry, "npm claude"));
+  assert.ok(matchesAuditSearch({ action: "edit", path: "src/tasks.js" }, "tasks edited"));
+});
+
+test("groupAuditByDay labels today, yesterday and older days in order", async () => {
+  const { groupAuditByDay } = await load();
+  const now = new Date(2026, 10, 19, 15, 0, 0);
+  const at = (day, hour) => new Date(2026, 10, day, hour, 0, 0).toISOString();
+  const groups = groupAuditByDay([
+    { seq: 5, ts: at(19, 14) },
+    { seq: 4, ts: at(19, 9) },
+    { seq: 3, ts: at(18, 23) },
+    { seq: 2, ts: at(13, 9) },
+    { seq: 1, ts: "not a date" },
+  ], now);
+  assert.deepEqual(groups.map((group) => [group.label === groups[2].label ? "older" : group.label, group.entries.map((entry) => entry.seq)]), [
+    ["Today", [5, 4]],
+    ["Yesterday", [3]],
+    ["older", [2]],
+    ["Unknown date", [1]],
+  ]);
+  assert.match(groups[2].label, /13/);
+  assert.match(groups[2].label, /2026/);
+});

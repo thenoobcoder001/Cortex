@@ -60,3 +60,38 @@
 .audit-event--incomplete .audit-event-body { border-color: rgba(245, 166, 35, .35); }
 .audit-event--incomplete .audit-event-marker--failure { background: #f5a623; }
 .audit-detail { margin: -4px 0 10px; color: var(--text-muted); font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; }
+
+/* One reading column: header, filters and timeline share the same edges. */
+.audit-header, .audit-toolbar, .audit-timeline, .audit-screen > .error-banner { max-width: 1000px; margin-left: auto; margin-right: auto; }
+.audit-header > div:first-child { min-width: 0; }
+.audit-header p { max-width: 100%; }
+.audit-header-actions { flex: none; }
+.audit-chain, .audit-button { white-space: nowrap; }
+.audit-toolbar { flex-wrap: wrap; }
+.audit-toolbar select { min-width: 0; }
+
+.audit-search { display: flex; flex: 1 1 220px; align-items: center; gap: 8px; min-width: 0; padding: 0 12px; border: 1px solid var(--border); border-radius: var(--radius-md); color: var(--text-faint); background: var(--bg-soft); }
+.audit-search:focus-within { border-color: var(--accent-warm); }
+.audit-search input { flex: 1; min-width: 0; padding: 9px 0; border: none; outline: none; color: var(--text); background: transparent; font: inherit; font-size: 14px; }
+
+.audit-day-label { position: sticky; top: 0; z-index: 2; display: flex; align-items: baseline; gap: 10px; margin: 0 0 10px; padding: 10px 0 8px 30px; color: var(--text); background: var(--bg); font-size: 13px; font-weight: 600; }
+.audit-day-label span { color: var(--text-faint); font-size: 12px; font-weight: 400; }
+.audit-day + .audit-day { margin-top: 8px; }
+
+/* Denser events: more of the trail fits on a screen. */
+.audit-event { padding-bottom: 10px; }
+.audit-event-marker { margin-top: 15px; }
+.audit-event-body { padding: 10px 14px; }
+.audit-subject { margin: 6px 0; font-family: var(--font-mono); font-size: 13px; }
+.audit-subject--command { width: 100%; padding: 0; border: none; background: none; text-align: left; cursor: pointer; }
+.audit-subject--command > code { display: block; overflow: hidden; color: var(--text); text-overflow: ellipsis; white-space: nowrap; }
+.audit-subject--command:hover > code { color: var(--accent-text); }
+.audit-subject--command.expanded > code { white-space: pre-wrap; overflow-wrap: anywhere; }
+.audit-subject-raw { display: block; margin-top: 8px; padding: 8px 10px; border-radius: 8px; background: var(--surface-muted); white-space: normal; }
+.audit-subject-raw span { display: block; margin-bottom: 4px; color: var(--text-faint); font-family: var(--font-sans); font-size: 11px; }
+.audit-subject-raw code { color: var(--text-muted); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.audit-meta { gap: 0; color: var(--text-faint); font-size: 12px; }
+.audit-meta span { padding: 0; border-radius: 0; color: inherit; background: none; font-size: inherit; }
+.audit-meta span + span::before { content: "\00b7"; margin: 0 6px; }
+.audit-meta .audit-meta-seq { font-family: var(--font-mono); }
+.audit-detail { margin: -2px 0 6px; }
