@@ -51,6 +51,8 @@ test("replies by other models are labelled with their author", () => {
   assert.equal(labelled[1].content, "[Earlier reply from codex:gpt-6-luna]\nfrom codex");
   assert.equal(labelled[2].content, "from me");
   assert.equal(labelled[3].content, "unknown");
+  // Another effort level is still the same model.
+  assert.equal(labelReplies([{ role: "assistant", content: "x", model: "claude:claude-opus-5-6:low" }], { currentModel: "claude:claude-opus-5-6:high" })[0].content, "x");
   const withFallback = labelReplies(messages, { currentModel: "claude:haiku", fallbackModel: "codex:gpt-5.4" });
   assert.equal(withFallback[3].content, "[Earlier reply from codex:gpt-5.4]\nunknown");
   assert.equal(messages[1].content, "from codex", "input not mutated");
@@ -102,10 +104,7 @@ test("switching provider: the new one gets labelled context, the stored chat kee
     repoRoot,
     codexProvider: codex,
     claudeProvider: claude,
-    geminiCliProvider: idle,
     hermesProvider: idle,
-    groqProvider: idle,
-    geminiProvider: idle,
   });
 
   let chatId = null;
@@ -130,7 +129,7 @@ test("switching provider: the new one gets labelled context, the stored chat kee
 
   const after = service.chatStore.loadChat(chatId);
   assert.equal(after.messages.length, 10, "switching never trims the saved chat");
-  assert.equal(after.messages.at(-1).model, "claude:claude-haiku-5-5");
+  assert.equal(after.messages.at(-1).model, "claude:claude-haiku-5-5:medium");
   assert.equal(after.messages[1].content, "reply from codex", "labels are not saved");
 
   // Resuming the same provider is not re-carried.
