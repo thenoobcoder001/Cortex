@@ -3,8 +3,8 @@
   "version": "0.1.0",
   "private": true,
   "author": {
-    "name": "CHIRAG",
-    "email": "support@cortex-ai.com"
+    "name": "noobcoder",
+    "email": "44171588+thenoobcoder001@users.noreply.github.com"
   },
   "homepage": "https://github.com/thenoobcoder001/Cortex",
   "description": "Unified AI coding assistant desktop app",
@@ -48,7 +48,7 @@
       "target": [
         "nsis"
       ],
-      "signAndEditExecutable": false,
+      "signExecutable": false,
       "artifactName": "Cortex-Setup-${version}.exe"
     },
     "mac": {
@@ -69,7 +69,7 @@
       ],
       "artifactName": "Cortex-Linux-${version}-${arch}.${ext}",
       "category": "Development",
-      "maintainer": "CHIRAG <support@cortex-ai.com>"
+      "maintainer": "noobcoder <44171588+thenoobcoder001@users.noreply.github.com>"
     },
     "asarUnpack": [
       "backend/approvalMcpServer.js",
