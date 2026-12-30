@@ -34,6 +34,15 @@ function getShell() {
  * Returns the path to the app data directory for the current platform.
  */
 function getAppDataDir() {
+  // Tests start real backends, which save settings. Keep them out of the
+  // settings of the person running the tests.
+  if (process.env.NODE_TEST_CONTEXT) {
+    // Several processes of one test that stand for one PC.
+    if (process.env.CORTEX_TEST_APP_DATA) return process.env.CORTEX_TEST_APP_DATA;
+    // With the start time: Windows gives a number out again, and the settings an
+    // earlier test process left there would come with it.
+    return path.join(os.tmpdir(), `cortex-test-${process.pid}-${Math.round(performance.timeOrigin)}`);
+  }
   if (module.exports.isWin) {
     return path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local"), "cortex");
   }
@@ -44,10 +53,12 @@ function getAppDataDir() {
 }
 
 /**
- * Safely kills a process and its children.
+ * Safely kills a process and its children. One that has already ended is left
+ * alone: its number may belong to another program by now.
  */
 function killProcessTree(child) {
   if (!child || !child.pid) return;
+  if (typeof child.exitCode === "number" || child.signalCode) return;
 
   if (module.exports.isWin) {
     try {
