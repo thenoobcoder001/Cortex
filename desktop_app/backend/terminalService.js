@@ -240,7 +240,8 @@ class TerminalService extends EventEmitter {
     const id = this.key(chatId);
     const session = this.sessions.get(id);
     if (!session) return this.snapshot(id);
-    killProcessTree(session.child);
+    // A shell that has ended may have passed its number on to another program.
+    if (!["exited", "closed"].includes(session.status)) killProcessTree(session.child);
     session.status = "closed";
     session.exitCode = null;
     this.append(session, "\r\n[terminal closed]\r\n");

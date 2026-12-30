@@ -3,6 +3,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
+const { projectDataDir } = require("./projectData");
 const { DesktopSessionService } = require("./sessionService");
 const { AppConfigStore } = require("./configStore");
 const { startBackendServer } = require("./server");
@@ -98,26 +99,6 @@ class FakeCliProvider {
   }
 }
 
-class FakeApiProvider {
-  constructor() {
-    this.available = true;
-    this.connected = true;
-    this.apiKey = "";
-  }
-
-  setApiKey(value) {
-    this.apiKey = String(value || "");
-  }
-
-  async chatCompletion() {
-    return "ok";
-  }
-
-  async chatWithTools() {
-    return ["ok", null, null];
-  }
-}
-
 class ErrorCliProvider extends FakeCliProvider {
   constructor(message) {
     super({ chunks: [], delayMs: 0 });
@@ -142,8 +123,6 @@ function createService(repoRoot, overrides = {}) {
     codexProvider: overrides.codexProvider || new FakeCliProvider(),
     agyProvider: overrides.agyProvider || new FakeCliProvider(),
     claudeProvider: overrides.claudeProvider || new FakeCliProvider(),
-    groqProvider: new FakeApiProvider(),
-    geminiProvider: new FakeApiProvider(),
   });
 }
 
@@ -411,6 +390,7 @@ test("/api/status leaves out the workspace diff unless ?include=changes", async 
     // made afterwards show up when a client does ask for the diff.
     const first = await (await fetch(`${backend.url}/api/status`)).json();
     assert.deepEqual(first.changes, []);
+    await service.baselines.get(service.repoRoot); // saved in the background
     fs.writeFileSync(path.join(repoRoot, "seed.txt"), "seed changed\n", "utf8");
     service.invalidateSnapshotCaches(repoRoot);
 
@@ -436,25 +416,21 @@ test("clear local data removes project metadata and resets service state", async
 
   service.newChat(repoRoot);
   service.updateConfig({
-    apiKey: "gsk_test",
-    geminiApiKey: "gem_test",
     openaiApiKey: "sk_test",
     assistantMemory: "remember this",
     contextCarryMessages: 9,
   });
   service.acceptWorkspaceChanges(repoRoot);
 
-  const metadataDir = path.join(repoRoot, ".cortex");
+  const metadataDir = path.dirname(projectDataDir(repoRoot, "chats"));
   assert.ok(fs.existsSync(metadataDir));
 
   const snapshot = service.clearLocalData([repoRoot]);
   assert.equal(snapshot.config.activeChatId, "");
-  assert.equal(snapshot.config.apiKey, "");
-  assert.equal(snapshot.config.geminiApiKey, "");
   assert.equal(snapshot.config.openaiApiKey, "");
   assert.equal(snapshot.config.assistantMemory, "");
   assert.equal(snapshot.chats.length, 0);
-  assert.ok(!fs.existsSync(metadataDir));
+  assert.deepEqual(fs.readdirSync(metadataDir), ["audit"], "only the audit trail is kept");
 });
 
 test("delete settings file clears saved keys without deleting project metadata", async () => {
@@ -464,8 +440,6 @@ test("delete settings file clears saved keys without deleting project metadata",
   service.config.path = configPath;
 
   service.updateConfig({
-    apiKey: "gsk_test",
-    geminiApiKey: "gem_test",
     openaiApiKey: "sk_test",
     assistantMemory: "remember this",
     contextCarryMessages: 9,
@@ -475,36 +449,32 @@ test("delete settings file clears saved keys without deleting project metadata",
   assert.ok(fs.existsSync(configPath));
 
   const snapshot = service.deleteSettingsFile();
-  assert.equal(snapshot.config.apiKey, "");
-  assert.equal(snapshot.config.geminiApiKey, "");
   assert.equal(snapshot.config.openaiApiKey, "");
   assert.equal(snapshot.config.assistantMemory, "");
   assert.equal(snapshot.config.activeChatId, "");
   assert.equal(snapshot.config.configPath, configPath);
   assert.ok(!fs.existsSync(configPath));
-  assert.ok(fs.existsSync(path.join(repoRoot, ".cortex")));
+  assert.ok(fs.existsSync(projectDataDir(repoRoot, "chats")));
 });
 
 test("provider connection test uses current draft keys and reports success", async () => {
   const repoRoot = makeTempRepo();
   const service = createService(repoRoot);
 
-  let groqSignalSeen = false;
-  service.groqProvider.chatCompletion = async (_messages, _model, options = {}) => {
-    groqSignalSeen = Boolean(options.signal);
+  let used = null;
+  service.codexProvider.setApiKey = (key) => { service.codexProvider.apiKey = key; };
+  service.codexProvider.apiKey = "saved";
+  service.codexProvider.chatCompletion = async (_messages, _model, options = {}) => {
+    used = { key: service.codexProvider.apiKey, signal: Boolean(options.signal) };
     return "OK";
   };
 
-  const result = await service.testProviderConnection({
-    providerId: "groq",
-    apiKey: "gsk_test",
-  });
+  const result = await service.testProviderConnection({ providerId: "codex", openaiApiKey: "sk_draft" });
 
-  assert.equal(result.ok, true);
-  assert.equal(result.providerId, "groq");
-  assert.equal(result.message, "OK");
-  assert.equal(groqSignalSeen, true);
-  assert.equal(service.groqProvider.apiKey, "");
+  assert.deepEqual(result, { ok: true, providerId: "codex", message: "OK" });
+  assert.deepEqual(used, { key: "sk_draft", signal: true });
+  assert.equal(service.codexProvider.apiKey, "saved");
+  await assert.rejects(service.testProviderConnection({ providerId: "groq" }), /Unsupported provider/);
 });
 
 test("context carry can be set to zero and survives snapshot/config reload", () => {
@@ -684,13 +654,14 @@ test("antigravity connection test lists models without starting a chat", async (
 
 test("plan mode saves a markdown plan file and exposes it on the active snapshot", async () => {
   const repoRoot = makeTempRepo();
-  const service = createService(repoRoot);
-  service.groqProvider.chatCompletion = async () => "## Goal\n\nShip the feature.\n";
+  const service = createService(repoRoot, {
+    claudeProvider: new FakeCliProvider({ chunks: ["## Goal\n\nShip the feature.\n"], delayMs: 1 }),
+  });
 
   let finalSnapshot = null;
   for await (const event of service.sendMessageEvents("Plan the implementation", {
     repoRoot,
-    model: "openai/gpt-oss-120b",
+    model: "claude:claude-haiku-5-5",
     promptPreset: "plan",
   })) {
     if (event.type === "completed") {
@@ -702,7 +673,7 @@ test("plan mode saves a markdown plan file and exposes it on the active snapshot
   assert.ok(finalSnapshot.activePlan);
   // Cross-platform path check
   const normalizedPath = finalSnapshot.activePlan.path.replace(/\\/g, "/");
-  assert.match(normalizedPath, /\.cortex\/plans\/.+\.md$/i);
+  assert.match(normalizedPath, /\/projects\/.+\/plans\/.+\.md$/i);
   assert.ok(fs.existsSync(finalSnapshot.activePlan.path));
   assert.match(fs.readFileSync(finalSnapshot.activePlan.path, "utf8"), /## Plan/i);
 });
@@ -733,36 +704,7 @@ test("a CLI agent's file edit is written to the hash-chained audit trail", async
   assert.equal(entries[0].provider, "Claude");
 });
 
-test("a blocked terminal command run by an API-tool-loop agent is audited", async () => {
-  const repoRoot = makeTempRepo();
-  const service = createService(repoRoot);
-  service.groqProvider.chatWithTools = async (_messages, _model, _tools) => [
-    null,
-    { role: "assistant", content: "" },
-    [{ id: "call_1", function: { name: "run_terminal_command", arguments: JSON.stringify({ command: "rm -rf /" }) } }],
-  ];
-  let round = 0;
-  const original = service.groqProvider.chatWithTools;
-  service.groqProvider.chatWithTools = async (...args) => {
-    round += 1;
-    if (round > 1) return ["blocked", null, null];
-    return original(...args);
-  };
-
-  await Array.fromAsync(service.sendMessageEvents("run a command", {
-    model: "openai/gpt-oss-120b",
-    repoRoot,
-  }));
-
-  const { entries } = service.listAuditEntries(repoRoot);
-  const commandEntry = entries.find((e) => e.action === "run_command");
-  assert.ok(commandEntry);
-  assert.equal(commandEntry.success, false);
-  assert.equal(commandEntry.command, "rm -rf /");
-  assert.match(commandEntry.detail, /^blocked by safety policy/);
-});
-
-test("a turn that creates more than 2,000 files audits every one of them", () => {
+test("a turn that creates more than 2,000 files audits every one of them", async () => {
   const repoRoot = makeTempRepo();
   const service = createService(repoRoot);
   const before = service.captureRepoState(repoRoot);
@@ -773,7 +715,7 @@ test("a turn that creates more than 2,000 files audits every one of them", () =>
     }
   }
 
-  const changes = service.finalRepoChanges(repoRoot, before, { provider: "Claude", chatId: "c1" });
+  const changes = await service.finalRepoChanges(repoRoot, before, { provider: "Claude", chatId: "c1" });
   assert.equal(changes.length, 3000);
   const { entries, chain } = service.listAuditEntries(repoRoot, { limit: 5000 });
   assert.equal(entries.length, 3000);
@@ -781,7 +723,7 @@ test("a turn that creates more than 2,000 files audits every one of them", () =>
   assert.equal(chain.ok, true);
 });
 
-test("a repo scan that hits the file limit records that the audit is incomplete", () => {
+test("a repo scan that hits the file limit records that the audit is incomplete", async () => {
   const repoRoot = makeTempRepo();
   const service = createService(repoRoot);
   service.repoSnapshotOptions = { limit: 20 };
@@ -790,7 +732,7 @@ test("a repo scan that hits the file limit records that the audit is incomplete"
     fs.writeFileSync(path.join(repoRoot, `gen-${index}.js`), `// ${index}\n`, "utf8");
   }
 
-  service.finalRepoChanges(repoRoot, before, { provider: "Codex", chatId: "c2" });
+  await service.finalRepoChanges(repoRoot, before, { provider: "Codex", chatId: "c2" });
   const { entries, chain } = service.listAuditEntries(repoRoot, { limit: 100 });
   const marker = entries.find((e) => e.action === "audit_incomplete");
   assert.ok(marker, "expected an audit_incomplete entry");
@@ -800,7 +742,7 @@ test("a repo scan that hits the file limit records that the audit is incomplete"
   assert.equal(chain.ok, true);
 });
 
-test("edits to files too large to keep text for are still audited", () => {
+test("edits to files too large to keep text for are still audited", async () => {
   const repoRoot = makeTempRepo();
   const big = path.join(repoRoot, "big.txt");
   fs.writeFileSync(big, "a".repeat(300_000), "utf8");
@@ -808,7 +750,7 @@ test("edits to files too large to keep text for are still audited", () => {
   const before = service.captureRepoState(repoRoot);
   fs.writeFileSync(big, "b".repeat(300_001), "utf8");
 
-  const changes = service.finalRepoChanges(repoRoot, before, {});
+  const changes = await service.finalRepoChanges(repoRoot, before, {});
   assert.deepEqual(changes.map((c) => [c.action, c.path]), [["edit", "big.txt"]]);
   assert.equal(service.listAuditEntries(repoRoot).entries[0].path, "big.txt");
 });
@@ -945,4 +887,121 @@ test("a running chat cannot be settled", async () => {
   // Once it has finished it can be settled.
   service.settleChat(runningChatId, true, repoRoot);
   assert.equal(service.listChats(repoRoot).find((chat) => chat.chatId === runningChatId).settled, true);
+});
+
+// Records where and with which session each turn ran.
+class RecordingCliProvider extends FakeCliProvider {
+  constructor(log) {
+    super();
+    this.log = log;
+    this.repoRoot = "";
+  }
+
+  setRepoRoot(repoRoot) {
+    this.repoRoot = repoRoot;
+  }
+
+  async chatCompletionStreamRaw(messages) {
+    const text = messages.at(-1).content;
+    this.log.push({ text, repoRoot: this.repoRoot, resumed: this.sessionId });
+    const slow = text.startsWith("slow");
+    await new Promise((resolve) => setTimeout(resolve, slow ? 20 : 1));
+    this.sessionId = `session-of-${text.split(" ")[1]}`;
+    await new Promise((resolve) => setTimeout(resolve, slow ? 60 : 1));
+    return "ok";
+  }
+}
+
+test("chats running at the same time keep their own agent session and folder", async () => {
+  const first = makeTempRepo();
+  const second = makeTempRepo();
+  const log = [];
+  const service = createService(first, { claudeProvider: new RecordingCliProvider(log) });
+  service.claudeProvider.setRepoRoot(first);
+  const run = async (text, options) => {
+    let chatId = options.chatId;
+    for await (const event of service.sendMessageEvents(text, { model: "claude:claude-haiku-5-5", ...options })) {
+      chatId = event.chatId || chatId;
+    }
+    return chatId;
+  };
+
+  const [one, two] = await Promise.all([
+    run("slow one", { repoRoot: first }),
+    (async () => {
+      await new Promise((resolve) => setTimeout(resolve, 40));
+      return run("quick two", { repoRoot: second });
+    })(),
+  ]);
+  await run("again one", { chatId: one, repoRoot: first });
+  await run("again two", { chatId: two, repoRoot: second });
+
+  const seen = Object.fromEntries(log.map((entry) => [entry.text, entry]));
+  assert.equal(seen["again one"].resumed, "session-of-one");
+  assert.equal(seen["again two"].resumed, "session-of-two");
+  assert.equal(seen["slow one"].repoRoot, path.resolve(first));
+  assert.equal(seen["quick two"].repoRoot, path.resolve(second), "the agent runs in the folder the request named");
+});
+
+test("only a bare greeting drops the coding preset", () => {
+  const service = createService(makeTempRepo());
+  assert.equal(service.effectivePromptPreset("Hey!", "code"), "chat");
+  assert.equal(service.effectivePromptPreset("hello there", "code"), "chat");
+  assert.equal(service.effectivePromptPreset("Hey, run the tests and fix the login file.", "code"), "code");
+  assert.equal(service.effectivePromptPreset("Hi, plan the next feature", "plan"), "plan");
+});
+
+test("a supervised turn asks first without changing the chat's own mode", async () => {
+  const repoRoot = makeTempRepo();
+  const modes = [];
+  class ModeProvider extends FakeCliProvider {
+    async chatCompletionStreamRaw(_messages, _model, options) {
+      modes.push(options.permissionMode);
+      return "ok";
+    }
+  }
+  const service = createService(repoRoot, { claudeProvider: new ModeProvider() });
+  const run = async (options) => {
+    let last = null;
+    for await (const event of service.sendMessageEvents("do it", { model: "claude:claude-haiku-5-5", repoRoot, ...options })) last = event;
+    return last.chatId;
+  };
+  const chatId = await run({ permissionMode: "full-access", superviseTurn: true });
+  assert.equal(service.listChats(repoRoot).find((chat) => chat.chatId === chatId).permissionMode, "full-access");
+  assert.equal(service.permissionMode, "full-access");
+  await run({ chatId });
+  await run({ chatId, permissionMode: "read-only", superviseTurn: true });
+  assert.deepEqual(modes, ["supervised", "full-access", "read-only"], "never loosens a stricter mode");
+});
+
+test("a chat from a removed provider opens and continues on the selected model", async () => {
+  const repoRoot = makeTempRepo();
+  const seen = [];
+  class NotingProvider extends FakeCliProvider {
+    async chatCompletionStreamRaw(messages, model) {
+      seen.push({ model, text: messages.map((message) => message.content).join("\n") });
+      return "ok";
+    }
+  }
+  const service = createService(repoRoot, { claudeProvider: new NotingProvider() });
+  service.updateConfig({ model: "claude:claude-haiku-5-5" });
+  for (const model of ["openai/gpt-oss-120b", "gemini-4-neon"]) {
+    const chatId = service.chatStore.createChat([
+      { role: "user", content: "What is Cortex?" },
+      { role: "assistant", content: "An old reply.", model },
+    ], { model });
+    const snapshot = service.activateChat(chatId);
+    assert.equal(snapshot.messages.length, 2);
+    assert.equal(snapshot.messages[1].content, "An old reply.");
+    assert.equal(service.liveTerminalCommand(), "claude");
+
+    // No model, and then the old id from a client that still remembers it.
+    for (const requested of [null, model]) {
+      let last = null;
+      for await (const event of service.sendMessageEvents("Go on", { chatId, repoRoot, model: requested })) last = event;
+      assert.equal(last.type, "completed");
+      assert.equal(seen.at(-1).model, "claude:claude-haiku-5-5:medium");
+    }
+    assert.match(seen.at(-2).text, /An old reply\./, "the earlier conversation is carried over");
+  }
 });

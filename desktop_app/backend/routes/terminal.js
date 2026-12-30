@@ -12,7 +12,11 @@ async function handle(ctx) {
   }
 
   if (method === "GET" && pathname === "/api/terminal") {
-    reply(200, terminalService.snapshot(url.searchParams.get("chatId") || ""));
+    // ?history=0 leaves the output out, and so does ?have=<epoch>:<total> when
+    // the caller already has all of it: this is polled every second.
+    const snap = terminalService.snapshot(url.searchParams.get("chatId") || "");
+    const skip = url.searchParams.get("history") === "0" || url.searchParams.get("have") === `${snap.epoch}:${snap.total}`;
+    reply(200, skip ? { ...snap, history: "", sizes: [] } : snap);
     return true;
   }
 

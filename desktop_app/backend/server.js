@@ -1,6 +1,7 @@
 "use strict";
 
 const http = require("node:http");
+const net  = require("node:net");
 const fs   = require("node:fs");
 const path = require("node:path");
 const { URL } = require("node:url");
@@ -18,11 +19,17 @@ const configRoutes   = require("./routes/config");
 const terminalRoutes = require("./routes/terminal");
 const cortexRoutes   = require("./routes/cortex");
 const tailscaleRoutes = require("./routes/tailscale");
+const { NOT_SAVED, foldersNamed, forPhone, phonePick } = require("./phoneAccess");
+const { phoneMayAdd, savedAs } = require("./phoneFolders");
+const { requesterLabel } = require("./routes/approvals");
 const fileRoutes     = require("./routes/file");
 const androidRoutes  = require("./routes/android");
 const auditRoutes    = require("./routes/audit");
 const approvalRoutes = require("./routes/approvals");
 const turnsRoutes    = require("./routes/turns");
+const voiceRoutes    = require("./routes/voice");
+const { SpeechEngine } = require("./speechEngine");
+const { Voices } = require("./voiceEngine");
 
 // ── Audit log ─────────────────────────────────────────────────────────────
 const AUDIT_LOG_MAX_BYTES = 10 * 1024 * 1024;
@@ -48,6 +55,7 @@ const _rateCounts = new Map();
 const RATE_LIMITS = {
   "/api/chat/send-stream": 30,
   "/api/chat/send":        30,
+  "/api/chat/add":         30,
   "/api/config":           10,
   "/api/workspace/accept": 10,
   _default:                60,
@@ -126,14 +134,52 @@ function sendError(response, error, origin, request) {
 }
 
 // ── Auth ──────────────────────────────────────────────────────────────────
+function hasToken(request, cfg) {
+  return Boolean(cfg.mobileToken) && request.headers["x-pocketai-token"] === cfg.mobileToken;
+}
+
 function isAuthorized(request, cfg) {
   const remote  = request.socket?.remoteAddress || "";
   const isLocal = isLoopbackRemote(remote);
   if (isLocal) return true;
-  return request.headers["x-pocketai-token"] === cfg.mobileToken;
+  return hasToken(request, cfg);
 }
 
-function assertRepoRoot(repoRoot, service) {
+const LOOPBACK_HOST = /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i;
+
+// The window's own page: a file, or Vite's server during `npm run dev`. Electron
+// sends no origin for the file; a browser says "null" for any file of its own.
+function isWindowOrigin(origin) {
+  if (origin === "file://") return true;
+  try {
+    return origin === new URL(process.env.ELECTRON_RENDERER_URL || "").origin;
+  } catch {
+    return false;
+  }
+}
+
+// Callers on this PC need no token, so a web page open in a browser here must
+// not pass for one. What gives it away:
+// - it was reached under another host name (a site pointed at this PC);
+// - it names another origin than the window's;
+// - it is an image, form, link or frame, which name no origin but say so in
+//   Sec-Fetch-Mode (the window only uses fetch and EventSource: "cors");
+// - it posts without the JSON content type, which a browser only lets a page
+//   send after asking.
+// Reads count too: some run a program (git) or open a path on the network.
+function isWebPage(request, cfg) {
+  if (!isLoopbackRemote(request.socket?.remoteAddress || "")) return false; // needs the token
+  const { host, origin, "sec-fetch-mode": mode, "content-type": type } = request.headers;
+  if (hasToken(request, cfg)) return false; // a page doesn't know it
+  if (!LOOPBACK_HOST.test(String(host || ""))) return true;
+  if (origin && !isWindowOrigin(origin)) return true;
+  if (mode && mode !== "cors") return true;
+  return request.method === "POST" && !/^application\/json\b/i.test(String(type || ""));
+}
+
+// A phone may only work in the saved projects; the desktop, which can add any
+// folder as a project anyway, in any folder that exists.
+function assertRepoRoot(repoRoot, service, isLocal = false) {
   if (!repoRoot) return;
   const normalizeRepoRoot = (value) => {
     const trimmed = String(value || "").trim();
@@ -147,8 +193,10 @@ function assertRepoRoot(repoRoot, service) {
   };
   const saved = service.config?.recentRepoRoots || [];
   const target = normalizeRepoRoot(repoRoot);
-  const ok = saved.some((p) => normalizeRepoRoot(p) === target);
-  if (!ok) throw new Error("repoRoot not in allowed projects list");
+  if (saved.some((p) => normalizeRepoRoot(p) === target)) return;
+  // The sidebar keeps every project, this list only the last 20.
+  if (isLocal && fs.statSync(target, { throwIfNoEntry: false })?.isDirectory()) return;
+  throw new Error("repoRoot not in allowed projects list");
 }
 
 function clearStoredRelaySession(cfg = AppConfigStore.load()) {
@@ -257,9 +305,12 @@ const relay = {
     _pendingPairing.delete(id);
     if (_relayClient) _relayClient.rejectDevice(id);
   },
-  removeDevice(id) {
+  removeDevice(id, secrets) {
     _pendingPairing.delete(id);
-    if (_relayClient) _relayClient.removeDevice(id);
+    if (_relayClient) {
+      _relayClient.removeDevice(id);
+      if (secrets?.relayHmacSecret) _relayClient.setHmacSecret(secrets.relayHmacSecret);
+    }
   },
   clearSession() {
     _pendingPairing.clear();
@@ -272,10 +323,23 @@ const relay = {
 };
 
 // ── Body parser ───────────────────────────────────────────────────────────
-function readJsonBody(request) {
+// Two minutes of 16 kHz speech as base64, with room to spare.
+const VOICE_BODY_MAX_CHARS = 6 * 1024 * 1024;
+
+function readJsonBody(request, maxChars = Infinity) {
   return new Promise((resolve, reject) => {
     let raw = "";
-    request.on("data", (chunk) => { raw += chunk.toString("utf8"); });
+    request.setEncoding("utf8");
+    request.on("data", (chunk) => {
+      if (raw.length + chunk.length > maxChars) {
+        raw = "";
+        request.removeAllListeners("data");
+        request.resume();
+        reject(new Error("That request is too large."));
+        return;
+      }
+      raw += chunk;
+    });
     request.on("end", () => {
       if (!raw) { resolve({}); return; }
       try { resolve(JSON.parse(raw)); }
@@ -298,12 +362,30 @@ const ROUTE_HANDLERS = [
   auditRoutes,
   approvalRoutes,
   turnsRoutes,
+  voiceRoutes,
 ];
 
 // ── Server ────────────────────────────────────────────────────────────────
-function startBackendServer({ host = "127.0.0.1", port = 8765, service = null, terminalService = null } = {}) {
+// Windows lets one program listen on 0.0.0.0 and another on 127.0.0.1 with the
+// same port, so a free-looking port can already be another Cortex's: its
+// window, or a phone, would then reach the wrong backend. Ask before listening.
+function assertPortUnused(port) {
+  if (!port) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    const probe = net.connect({ port, host: "127.0.0.1" });
+    probe.once("connect", () => {
+      probe.destroy();
+      reject(Object.assign(new Error(`Port ${port} is already in use.`), { code: "EADDRINUSE" }));
+    });
+    probe.once("error", () => resolve());
+  });
+}
+
+async function startBackendServer({ host = "127.0.0.1", port = 8765, service = null, terminalService = null, speech = null, voice = null } = {}) {
   const effectiveService         = service         || new DesktopSessionService();
   const effectiveTerminalService = terminalService || new TerminalService();
+  const effectiveSpeech          = speech          || new SpeechEngine();
+  const effectiveVoice           = voice           || new Voices();
   effectiveTerminalService.onAudit = (entry) => effectiveService.recordAuditEntry(entry);
 
   const server = http.createServer(async (request, response) => {
@@ -324,12 +406,16 @@ function startBackendServer({ host = "127.0.0.1", port = 8765, service = null, t
       return;
     }
 
-    const reply = (code, body) => sendJson(response, code, body, origin);
+    const phone = isLocal ? "" : requesterLabel({ request, isLocal });
+    const forCaller = (answer) => (phone ? forPhone(answer, phonePick(effectiveService, phone)) : answer);
+    const reply = (code, body) => sendJson(response, code, forCaller(body), origin);
     const replyText = (code, body, headers) => sendText(response, code, body, origin, headers);
     const fail  = (err)        => sendError(response, err, origin, request);
-    const url   = new URL(request.url, `http://${request.headers.host}`);
 
     try {
+      // Never from the Host header or the request line, which the caller writes.
+      const url = new URL(`http://127.0.0.1${request.url}`);
+
       // Health — no auth required
       if (request.method === "GET" && url.pathname === "/health") {
         reply(200, { status: "ok" });
@@ -340,6 +426,10 @@ function startBackendServer({ host = "127.0.0.1", port = 8765, service = null, t
       const cfg = AppConfigStore.load();
       if (!isAuthorized(request, cfg)) {
         reply(401, { detail: "Unauthorized" });
+        return;
+      }
+      if (isWebPage(request, cfg)) {
+        reply(403, { detail: "Web pages can't control Cortex." });
         return;
       }
 
@@ -356,7 +446,35 @@ function startBackendServer({ host = "127.0.0.1", port = 8765, service = null, t
       return;
     }
 
-      const body = request.method === "POST" ? await readJsonBody(request) : {};
+      const body = request.method === "POST"
+        ? await readJsonBody(request, url.pathname.startsWith("/api/voice") ? VOICE_BODY_MAX_CHARS : Infinity)
+        : {};
+      if (typeof body?.chatId === "string") body.chatId = effectiveService.storedChatId?.(body.chatId, body.repoRoot) ?? body.chatId;
+
+      const checkRepoRoot = (repoRoot, target) => assertRepoRoot(repoRoot, target, isLocal);
+      let folderToAdd = "";
+      if (phone) {
+        const isSaved = (folder) => {
+          try {
+            checkRepoRoot(folder, effectiveService);
+            return true;
+          } catch {
+            return false;
+          }
+        };
+        const saved = effectiveService.config?.recentRepoRoots || [];
+        // The one request that adds a project. A saved one written in another
+        // way (upper case, a link) is opened, not added again.
+        if (request.method === "POST" && url.pathname === "/api/config" && body.repoRoot && !isSaved(body.repoRoot) && phoneMayAdd(saved, body.repoRoot)) {
+          const known = savedAs(saved, body.repoRoot);
+          if (known) body.repoRoot = known;
+          else folderToAdd = body.repoRoot;
+        }
+        if (!foldersNamed({ url, body }).every((folder) => folder === folderToAdd || isSaved(folder))) {
+          reply(403, { detail: NOT_SAVED });
+          return;
+        }
+      }
 
       // Build shared context passed to every route handler
       const ctx = {
@@ -368,14 +486,20 @@ function startBackendServer({ host = "127.0.0.1", port = 8765, service = null, t
         response,
         origin,
         isLocal,
+        phone,
+        phonePick:       phone ? phonePick(effectiveService, phone) : {},
+        folderToAdd,
+        forCaller,
         reply,
         replyText,
         fail,
         service:         effectiveService,
         terminalService: effectiveTerminalService,
+        speech:          effectiveSpeech,
+        voice:           effectiveVoice,
         relay,
         port,
-        assertRepoRoot,
+        assertRepoRoot:  checkRepoRoot,
       };
 
       for (const handler of ROUTE_HANDLERS) {
@@ -388,11 +512,12 @@ function startBackendServer({ host = "127.0.0.1", port = 8765, service = null, t
     }
   });
 
+  await assertPortUnused(port);
   return new Promise((resolve, reject) => {
     server.once("error", reject);
     server.listen(port, host, () => {
       const boundPort = server.address().port;
-      // The Claude approval bridge always calls back over loopback.
+      // The approval hook always calls back over loopback.
       if (!effectiveService.approvalBridgeUrl) {
         effectiveService.approvalBridgeUrl = `http://127.0.0.1:${boundPort}/api/approvals/bridge`;
       }
@@ -403,7 +528,12 @@ function startBackendServer({ host = "127.0.0.1", port = 8765, service = null, t
         url:             `http://${host}:${boundPort}`,
         close: () => new Promise((res, rej) => {
           effectiveTerminalService.closeAll();
+          effectiveSpeech.stop();
+          effectiveVoice.stop();
+          void effectiveService.claudeProvider?.live?.closeAll();
           server.close((err) => err ? rej(err) : res());
+          // close() alone waits for ever for an open terminal view.
+          server.closeAllConnections();
         }),
       });
     });
@@ -411,6 +541,7 @@ function startBackendServer({ host = "127.0.0.1", port = 8765, service = null, t
 }
 
 module.exports = {
+  isAuthorized,
   startBackendServer,
   relayConnect:    (...args) => relay.connect(...args),
   relayDisconnect: ()        => relay.disconnect(),

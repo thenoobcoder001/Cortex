@@ -2,18 +2,8 @@
 
 const fs   = require("node:fs");
 const path = require("node:path");
-const { execFile } = require("node:child_process");
-
-// execFile, not exec: no shell sits between us and git, so nothing in the
-// arguments can be read as shell syntax.
-function runGit(args, cwd) {
-  return new Promise((resolve, reject) => {
-    execFile("git", ["-c", "safe.directory=*", ...args], { cwd, encoding: "utf8", timeout: 10000, windowsHide: true }, (error, stdout, stderr) => {
-      if (error) reject(new Error(stderr || error.message || String(error)));
-      else resolve(stdout || "");
-    });
-  });
-}
+const { isInside } = require("../fileService");
+const { noDiffPrograms, readOnlyGit } = require("../git");
 
 function parseDiffByFile(diffText) {
   const files = {};
@@ -29,17 +19,19 @@ function parseDiffByFile(diffText) {
 async function gitChanges(repoRoot) {
   if (!repoRoot) return { changes: [], error: "No repo root provided" };
   try {
+    let git;
     let statusOut;
     try {
-      statusOut = await runGit(["status", "--porcelain=v1", "-uall"], repoRoot);
+      git = await readOnlyGit(repoRoot);
+      statusOut = await git(["status", "--porcelain=v1", "-uall", "--ignore-submodules=dirty"]);
     } catch (gitError) {
       return { changes: [], error: `git status failed: ${gitError.message}` };
     }
     if (!statusOut.trim()) return { changes: [], error: null };
 
     const [diffTracked, diffStaged] = await Promise.all([
-      runGit(["diff", "HEAD"], repoRoot).catch(() => ""),
-      runGit(["diff", "--cached"], repoRoot).catch(() => ""),
+      git(["diff", ...noDiffPrograms, "HEAD"]).catch(() => ""),
+      git(["diff", ...noDiffPrograms, "--cached"]).catch(() => ""),
     ]);
     const diffByFile = { ...parseDiffByFile(diffStaged), ...parseDiffByFile(diffTracked) };
     const changes = [];
@@ -62,8 +54,7 @@ async function gitChanges(repoRoot) {
       if (!diff) {
         try {
           const fullPath = path.join(repoRoot, filePath);
-          const stat = fs.statSync(fullPath);
-          if (stat.isFile()) {
+          if (fs.lstatSync(fullPath).isFile() && isInside(repoRoot, fullPath)) {
             const content = fs.readFileSync(fullPath, "utf8");
             diff = `--- /dev/null\n+++ b/${filePath}\n@@ -0,0 +1,${content.split("\n").length} @@\n` +
               content.split("\n").map((l) => `+${l}`).join("\n");
@@ -92,9 +83,7 @@ async function handle(ctx) {
       reply(403, { detail: "No project selected." });
       return true;
     }
-    const resolved = path.resolve(filePath);
-    const root     = path.resolve(service.repoRoot);
-    if (!resolved.startsWith(root + path.sep) && resolved !== root) {
+    if (!isInside(service.repoRoot, filePath)) {
       reply(403, { detail: "Path outside project root." });
       return true;
     }
@@ -117,4 +106,4 @@ async function handle(ctx) {
   return false;
 }
 
-module.exports = { handle };
+module.exports = { gitChanges, handle };
