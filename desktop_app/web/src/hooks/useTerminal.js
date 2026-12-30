@@ -17,12 +17,15 @@ export default function useTerminal({ backendUrl, snapshot, postJson, setError }
       setTerminalSnapshot(null);
       return null;
     }
-    const response = await fetch(`${backendUrl}/api/terminal?chatId=${encodeURIComponent(chatId)}`);
+    // Only the state: XtermPanel gets the output itself.
+    const response = await fetch(`${backendUrl}/api/terminal?history=0&chatId=${encodeURIComponent(chatId)}`);
     const data = await response.json();
     if (!response.ok) {
       throw new Error(data.detail || `Terminal request failed (${response.status})`);
     }
-    setTerminalSnapshot(data);
+    setTerminalSnapshot((current) => (
+      current && ["chatId", "status", "epoch", "exitCode"].every((key) => current[key] === data[key]) ? current : data
+    ));
     return data;
   };
 

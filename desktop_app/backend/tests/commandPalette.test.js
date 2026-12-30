@@ -43,6 +43,28 @@ test("filterItems needs every word to match and orders by score", async () => {
   assert.equal(filterItems(items, "t", { limit: 2 }).length, 2);
 });
 
+test("letters strewn over a name don't bury a clear match", async () => {
+  const { filterItems } = await load("fuzzy.js");
+  const { withMessageMatches } = await load("paletteCommands.js");
+  const strewn = [{ id: "m", title: "Orchestrator (Neon)" }, { id: "c", title: "Test the database migration" }];
+  const ids = (items, query) => filterItems(items, query).map((item) => item.id);
+  assert.deepEqual(ids([...strewn, { id: "h", title: "Paint the heron" }], "heron"), ["h"]);
+  assert.deepEqual(ids([...strewn, { id: "k", title: "Colours", keywords: "bird heron" }], "heron"), ["k"], "a keyword counts too");
+  assert.deepEqual(ids(strewn, "heron").sort(), ["c", "m"], "better than nothing");
+  const said = [{ chatId: "x", repoRoot: "/w", title: "Said", snippet: "heron" }];
+  assert.deepEqual(withMessageMatches(filterItems(strewn, "heron"), said, "heron").map((item) => item.title), ["Said"]);
+
+  // Short forms: the starts of words, and any letters when nothing is clearer.
+  const commands = [{ id: "side", title: "Toggle sidebar" }, { id: "term", title: "Toggle terminal" }, { id: "audit", title: "Open audit trail" }, { id: "new", title: "New chat" }];
+  assert.deepEqual(ids(commands, "tsb"), ["side"]);
+  const others = [{ id: "path", title: "shop", subtitle: "C:\\temp\\s\\bench" }, { id: "chat", title: "The site builder" }];
+  assert.deepEqual(ids([...commands, ...others], "tsb").sort(), ["chat", "side"], "also beside a path or a chat with these initials");
+  assert.deepEqual(ids(commands, "oat"), ["audit"]);
+  assert.deepEqual(ids(commands, "opau"), ["audit"]);
+  assert.deepEqual(ids([...commands, { id: "x", title: "note search" }], "newc"), ["new"]);
+  assert.equal(ids(commands, "tt")[0], "term");
+});
+
 test("highlightSegments splits text into matched runs", async () => {
   const { highlightSegments } = await load("fuzzy.js");
   assert.deepEqual(highlightSegments("New chat", [4, 5]), [
@@ -63,19 +85,23 @@ test("matchShortcut uses Ctrl off mac and Cmd on mac", async () => {
   assert.equal(matchShortcut(key("k", { ctrlKey: true }), true), null);
   assert.equal(matchShortcut(key("n", { ctrlKey: true })), "newChat");
   assert.equal(matchShortcut(key("b", { ctrlKey: true })), "toggleSidebar");
+  assert.equal(matchShortcut(key("d", { ctrlKey: true })), "dictate");
+  assert.equal(matchShortcut(key("D", { ctrlKey: true, shiftKey: true })), "voiceCall");
+  assert.equal(matchShortcut(key("z", { ctrlKey: true, shiftKey: true })), null);
   assert.equal(matchShortcut(key("Dead", { ctrlKey: true, code: "Backquote" })), "toggleTerminal");
   assert.equal(matchShortcut(key(",", { ctrlKey: true })), "settings");
+  assert.equal(matchShortcut(key("z", { ctrlKey: true })), "undo");
   assert.equal(matchShortcut(key("k")), null);
   assert.equal(matchShortcut(key("k", { ctrlKey: true, shiftKey: true })), null);
   assert.equal(matchShortcut(key("k", { ctrlKey: true, altKey: true })), null);
 });
 
-test("only Ctrl+K and Ctrl+N fire while typing; only Ctrl+` in the terminal", async () => {
+test("only Ctrl+K, Ctrl+D, Ctrl+Shift+D and Ctrl+N fire while typing; only Ctrl+` in the terminal", async () => {
   const { shortcutAllowed } = await load("shortcuts.js");
-  const ids = ["palette", "newChat", "toggleSidebar", "toggleTerminal", "settings"];
+  const ids = ["palette", "dictate", "newChat", "voiceCall", "toggleSidebar", "toggleTerminal", "settings", "undo"];
   const allowed = (where) => ids.filter((id) => shortcutAllowed(id, where));
   assert.deepEqual(allowed({}), ids);
-  assert.deepEqual(allowed({ typing: true }), ["palette", "newChat"]);
+  assert.deepEqual(allowed({ typing: true }), ["palette", "dictate", "newChat", "voiceCall"]);
   assert.deepEqual(allowed({ typing: true, inTerminal: true }), ["toggleTerminal"]);
   assert.equal(shortcutAllowed("nope"), false);
 });
@@ -96,6 +122,7 @@ test("shortcutKeys shows Ctrl or the Cmd symbol", async () => {
   assert.deepEqual(shortcutKeys("palette"), ["Ctrl", "K"]);
   assert.deepEqual(shortcutKeys("palette", true), ["⌘", "K"]);
   assert.equal(shortcutText("toggleTerminal"), "Ctrl+`");
+  assert.equal(shortcutText("voiceCall"), "Ctrl+Shift+D");
   assert.deepEqual(shortcutKeys("nope"), []);
 });
 

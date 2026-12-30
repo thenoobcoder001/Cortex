@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from "react";
-import ReactMarkdown from "react-markdown";
+import { createContext, memo, useContext, useEffect, useRef, useState } from "react";
+import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { Check, Copy } from "lucide-react";
+import { pictureSource } from "../app/pictures.js";
 
 const COPIED_MS = 1600;
 
@@ -44,20 +45,38 @@ function CodeBlock({ children, node: _node, ...props }) {
   );
 }
 
-export default function MarkdownMessage({ content }) {
+// The folder of the project on screen, for pictures named by their path in it.
+export const ProjectFolder = createContext("");
+
+function Picture({ src, alt }) {
+  const { file, href, site } = pictureSource(src, useContext(ProjectFolder));
+  if (file) return <img src={file} alt={alt || ""} />;
+  if (!href) return <span>{alt || "Picture"}</span>;
+  return <a href={href} title={href} target="_blank" rel="noreferrer">Picture from {site}{alt ? `: ${alt}` : ""}</a>;
+}
+
+// Picture decides about picture addresses itself.
+const urlTransform = (url, key) => (key === "src" ? url : defaultUrlTransform(url));
+
+// One identity for the life of the app: a new object here would rebuild every
+// code block (and lose its "Copied" state) on each redraw.
+const PLUGINS = [remarkGfm];
+const COMPONENTS = {
+  a: ({ href, children, node: _node, ...props }) => (
+    <a href={href} target="_blank" rel="noreferrer" {...props}>
+      {children}
+    </a>
+  ),
+  img: Picture,
+  pre: CodeBlock,
+};
+
+// Parsing Markdown is the slow part of drawing a chat, so it only happens when
+// the text changes.
+export default memo(function MarkdownMessage({ content }) {
   return (
-    <ReactMarkdown
-      remarkPlugins={[remarkGfm]}
-      components={{
-        a: ({ href, children, node: _node, ...props }) => (
-          <a href={href} target="_blank" rel="noreferrer" {...props}>
-            {children}
-          </a>
-        ),
-        pre: CodeBlock,
-      }}
-    >
+    <ReactMarkdown remarkPlugins={PLUGINS} components={COMPONENTS} urlTransform={urlTransform}>
       {String(content || "")}
     </ReactMarkdown>
   );
-}
+});

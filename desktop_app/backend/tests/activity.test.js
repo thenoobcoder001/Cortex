@@ -7,7 +7,6 @@ const {
   ActivityLog,
   codexItemResult,
   describeAgyTool,
-  describeApiTool,
   describeClaudeTool,
   describeCodexItem,
   unwrapShell,
@@ -69,7 +68,7 @@ test("Codex results: exit code and status decide ok", () => {
   assert.equal(codexItemResult({ status: "completed" }).ok, true, "file changes have no exit code");
 });
 
-test("Claude, Antigravity and API tools map to the same kinds", () => {
+test("Claude and Antigravity tools map to the same kinds", () => {
   assert.deepEqual(describeClaudeTool("Bash", { command: "npm test" }), { kind: "command", label: "npm test", command: "npm test" });
   assert.equal(describeClaudeTool("Bash", { command: "npm test", description: "Run tests" }).label, "Run tests: npm test");
   assert.equal(describeClaudeTool("Read", { file_path: path.join(ROOT, "src", "a.js") }, ROOT).label, "Read src/a.js");
@@ -82,9 +81,6 @@ test("Claude, Antigravity and API tools map to the same kinds", () => {
   assert.equal(describeAgyTool("write_file", { Path: path.join(ROOT, "d.txt") }, ROOT).label, "Edited d.txt");
   assert.equal(describeAgyTool("read_file", { Path: "b.txt" }).kind, "read");
 
-  assert.equal(describeApiTool("run_terminal_command", { command: "ls" }).kind, "command");
-  assert.equal(describeApiTool("list_files", { directory: "src" }).label, "Listed src");
-  assert.equal(describeApiTool("rename_file", { old_path: "a", new_path: "b" }).label, "Renamed a to b");
 });
 
 test("ActivityLog keeps steps in order, ignores repeats and unknown results", () => {
@@ -104,6 +100,19 @@ test("ActivityLog keeps steps in order, ignores repeats and unknown results", ()
   assert.equal(saved.steps[0].exitCode, 1);
   assert.equal(saved.steps[0].durationMs, 500);
   assert.equal(saved.steps[0].startedAt, undefined);
+});
+
+test("a tool id used twice is two steps, and the second is not hidden", () => {
+  const log = new ActivityLog();
+  const first = log.start({ id: "a", kind: "command", label: "one", command: "one" });
+  log.finish({ id: "a" });
+  // Again after it ended, also for the same command, and beside the first.
+  assert.deepEqual([log.start({ id: "a", label: "two", command: "two" }).id, log.start({ id: "a", label: "three", command: "three" }).id], ["a#2", "a#3"]);
+  assert.equal(log.start({ id: "a", label: "three", command: "three" }).id, "a#3", "said twice while it runs");
+  assert.equal(log.start({ id: "a", label: "four", command: "four", changed: true }).id, "a#3", "what really runs");
+  assert.deepEqual([log.finish({ id: "a" }).command, log.finish({ id: "a" }).command, log.finish({ id: "a" })], ["two", "four", null]);
+  assert.equal(first.command, "one");
+  assert.equal(log.start({ id: "a", label: "one", command: "one" }).id, "a#4");
 });
 
 // ------------------------------------------------- whole turn, fake CLI ---
@@ -166,8 +175,6 @@ test("a Full access turn: every command that ran is audited and linked from the 
     claudeProvider: idle,
     agyProvider: idle,
     hermesProvider: idle,
-    groqProvider: idle,
-    geminiProvider: idle,
   });
 
   const events = await Array.fromAsync(service.sendMessageEvents("run the tests", { repoRoot, model: "codex:gpt-6-luna", permissionMode: "full-access" }));
@@ -214,8 +221,6 @@ test("a turn without steps saves no activity field", async () => {
     claudeProvider: quiet,
     agyProvider: quiet,
     hermesProvider: quiet,
-    groqProvider: quiet,
-    geminiProvider: quiet,
   });
   const events = await Array.fromAsync(service.sendMessageEvents("hi", { repoRoot, model: "codex:gpt-6-luna" }));
   const chatId = events.find((event) => event.chatId)?.chatId;
@@ -252,8 +257,6 @@ test("Stop: the partial reply and its steps are saved, and edits made before Sto
     claudeProvider: idle,
     agyProvider: idle,
     hermesProvider: idle,
-    groqProvider: idle,
-    geminiProvider: idle,
   });
 
   const events = await Array.fromAsync(service.sendMessageEvents("start the dev server", { repoRoot, model: "codex:gpt-6-luna", permissionMode: "full-access" }));
@@ -271,4 +274,50 @@ test("Stop: the partial reply and its steps are saved, and edits made before Sto
   const entries = service.auditStore.list({ limit: 50 }).reverse();
   assert.ok(entries.some((e) => e.action === "edit" && e.path === "a.txt"), "edit before Stop is audited");
   assert.ok(entries.some((e) => e.action === "run_command" && e.command === "npm run dev" && /not reported/.test(e.detail)));
+});
+
+test("a message added while the agent works joins the chat and the turn", async () => {
+  const repoRoot = fs.mkdtempSync(path.join(os.tmpdir(), "cortex-added-"));
+  const given = [];
+  const agent = (takes) => ({
+    connected: true,
+    sessionId: "",
+    sessionMode: "fresh",
+    takesMessagesWhileWorking: takes,
+    async chatCompletionStreamRaw(_messages, _model, { onSteerReady, onEvent }) {
+      onEvent("tool_call", { id: "c1", kind: "command", label: "npm test", command: "npm test" });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      onSteerReady(async (text) => { given.push(text); return true; });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      return "done";
+    },
+  });
+  const run = async (takes, options, permissionMode = "full-access") => {
+    const idle = new StepsCli([]);
+    const service = new DesktopSessionService({
+      config: new MemoryConfig(repoRoot), repoRoot,
+      codexProvider: agent(takes), claudeProvider: idle, agyProvider: idle, hermesProvider: idle,
+    });
+    const events = [];
+    let added = null;
+    for await (const event of service.sendMessageEvents("one", { repoRoot, model: "codex:gpt-6-luna", permissionMode })) {
+      events.push(event);
+      if (event.type === "tool_call") added = service.addToRunningTurn("two", { chatId: event.chatId, ...options });
+    }
+    const { chatId } = events[0];
+    assert.equal(await service.addToRunningTurn("late", { chatId }), false, "nothing is running any more");
+    return { added: await added, events, chat: service.chatStore.loadChat(chatId), service };
+  };
+
+  const spoken = await run(true, { inputMethod: "voice" });
+  assert.equal(spoken.added, true);
+  assert.match(given[0], /^two\n\n/, "the agent is told it was spoken");
+  assert.deepEqual(spoken.chat.messages.map((message) => [message.role, message.content]), [["user", "one"], ["user", "two"], ["assistant", "done"]]);
+  assert.equal(spoken.events.find((event) => event.type === "message_added").message, "two");
+  assert.equal(spoken.service.auditStore.list({ action: "voice_message" }).length, 1);
+
+  assert.equal((await run(false, {})).added, false, "an agent that can't take one");
+  assert.equal((await run(true, { superviseTurn: true })).added, false, "a supervised call can't join a Full access turn");
+  assert.equal((await run(true, { superviseTurn: true }, "supervised")).added, true);
+  assert.equal(given.length, 2);
 });

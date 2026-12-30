@@ -1,6 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import qrcode from "qrcode-generator";
-import { ArrowLeft, Bot, Brain, Folder, Link2, RefreshCw, SlidersHorizontal, TriangleAlert } from "lucide-react";
+import ProjectImport from "./components/ProjectImport.jsx";
+import ProjectNotes from "./components/ProjectNotes.jsx";
+import VoiceSettings from "./components/VoiceSettings.jsx";
+import { ArrowLeft, Bot, Brain, Folder, Link2, Mic, RefreshCw, SlidersHorizontal, TriangleAlert } from "lucide-react";
+import { postJson } from "./app/api.js";
+import { projectsToClear } from "./app/utils.js";
 import { PROVIDER_INSTALL_HINTS, PROVIDER_LABELS, SETTINGS_SECTIONS } from "./app/constants.js";
 
 function UpdateSection() {
@@ -126,8 +131,7 @@ function CortexRelaySection({ backendUrl }) {
       const s = await res.json();
       if (s.state === "disconnected" && s.hasSavedSession) {
         // WS dropped but we have saved credentials — reconnect silently
-        fetch(`${url}/api/cortex/reconnect`, { method: "POST" })
-          .then(r => r.json())
+        postJson(url, "/api/cortex/reconnect", {})
           .then(d => {
             if (d.connected) setStatus({ state: "connected", deviceId: d.deviceId, socketId: d.socketId });
             else if (d.authFailed) setStatus({ state: "disconnected", deviceId: null, socketId: null });
@@ -257,7 +261,7 @@ function CortexRelaySection({ backendUrl }) {
   async function handleDisconnect() {
     setLoading(true);
     try {
-      await fetch(`${backendUrl}/api/cortex/disconnect`, { method: "POST" });
+      await postJson(backendUrl, "/api/cortex/disconnect", {});
       await window.desktopApi?.cortexDisconnect?.();
       setStatus({ state: "disconnected", deviceId: null, socketId: null });
     } catch { /* ignore */ } finally { setLoading(false); }
@@ -266,8 +270,7 @@ function CortexRelaySection({ backendUrl }) {
   async function handleRefreshConnection() {
     setConnectionCheck({ state: "checking", message: "Verifying relay connection..." });
     try {
-      const res = await fetch(`${backendUrl}/api/cortex/probe`, { method: "POST" });
-      const result = await res.json();
+      const result = await postJson(backendUrl, "/api/cortex/probe", {});
 
       if (result?.verified) {
         setStatus((prev) => ({ ...(prev || {}), ...result }));
@@ -492,7 +495,7 @@ function QrCode({ value, size = 176 }) {
   );
 }
 
-function TailscaleSection({ backendUrl, remoteAccessEnabledDraft, setRemoteAccessEnabledDraft }) {
+function TailscaleSection({ backendUrl, remoteAccessEnabledDraft }) {
   const [status, setStatus] = useState(null);
   const [loading, setLoading] = useState(true);
   const [copied, setCopied] = useState(false);
@@ -572,20 +575,10 @@ function TailscaleSection({ backendUrl, remoteAccessEnabledDraft, setRemoteAcces
               </div>
             </div>
           )}
-          <label className="field">
-            <span>Network exposure</span>
-            <select
-              value={remoteAccessEnabledDraft ? "enabled" : "disabled"}
-              onChange={(event) => setRemoteAccessEnabledDraft(event.target.value === "enabled")}
-            >
-              <option value="disabled">Disabled</option>
-              <option value="enabled">Enabled</option>
-            </select>
-          </label>
           <div className="theme-hint">
             {remoteAccessEnabledDraft
-              ? "Save settings so the backend listens on your tailnet."
-              : "Enable exposure (then save) to accept Tailscale connections."}
+              ? "Works once Let phones connect directly is saved, below."
+              : "Turn on Let phones connect directly below, then save, to use this address."}
           </div>
         </>
       ) : (
@@ -611,6 +604,7 @@ const SETTINGS_NAV = SETTINGS_SECTIONS;
 const NAV_ICONS = {
   sliders: SlidersHorizontal,
   folder: Folder,
+  mic: Mic,
   brain: Brain,
   link: Link2,
   bot: Bot,
@@ -646,6 +640,7 @@ export default function SettingsPage({
   promptPresets,
   settingsPromptPreset,
   setSettingsPromptPreset,
+  activeRepoRoot,
   assistantMemoryDraft,
   setAssistantMemoryDraft,
   contextCarryMessagesDraft,
@@ -658,6 +653,8 @@ export default function SettingsPage({
   uiPrefs,
   updateUiPref,
   onRestoreDisplayDefaults,
+  config,
+  updateConfig,
   remoteAccessEnabledDraft,
   setRemoteAccessEnabledDraft,
   remoteAccessUrls,
@@ -672,6 +669,8 @@ export default function SettingsPage({
   onDeleteSettingsFile,
   configPath,
   backendUrl,
+  savedProjects = [],
+  onAddProjects,
   activeSection: activeSectionProp,
   onSectionChange,
 }) {
@@ -683,6 +682,7 @@ export default function SettingsPage({
   const setActiveSection = onSectionChange || setLocalSection;
   const activeSectionInfo = SETTINGS_NAV.find((item) => item.id === activeSection);
   const activeLabel = activeSectionInfo?.label ?? "Settings";
+  const clearRoots = projectsToClear(activeRepoRoot, savedProjects);
 
   return (
     <div className="settings-screen">
@@ -791,6 +791,53 @@ export default function SettingsPage({
           </section>
           )}
 
+          {activeSection === "general" && (
+          <section className="settings-section-card">
+            <div className="settings-block-title">New chats</div>
+            <label className="setting-row">
+              <span className="setting-row-text">
+                <span className="setting-row-label">Default effort</span>
+                <span className="setting-row-hint">How long the model thinks before it answers. A model without this level keeps its own.</span>
+              </span>
+              <select value={config.defaultEffort} onChange={(event) => updateConfig({ defaultEffort: event.target.value })}>
+                <option value="">Same as last time</option>
+                <option value="low">Low</option>
+                <option value="medium">Medium</option>
+                <option value="high">High</option>
+                <option value="xhigh">Extra High</option>
+                <option value="max">Max</option>
+              </select>
+            </label>
+          </section>
+          )}
+
+          {activeSection === "general" && (
+          <section className="settings-section-card">
+            <div className="settings-block-title">When I'm away</div>
+            <label className="setting-row">
+              <span className="setting-row-text">
+                <span className="setting-row-label">Tell me when a chat finishes or needs approval</span>
+                <span className="setting-row-hint">Only while Cortex is not in front. Clicking the notice opens the chat; you approve there.</span>
+              </span>
+              <select value={config.notifyWhenAway ? "on" : "off"} onChange={(event) => updateConfig({ notifyWhenAway: event.target.value === "on" })}>
+                <option value="on">On</option>
+                <option value="off">Off</option>
+              </select>
+            </label>
+            <label className="setting-row">
+              <span className="setting-row-text">
+                <span className="setting-row-label">Keep running when I close the window</span>
+                <span className="setting-row-hint">Agents and a linked phone carry on. Open or quit Cortex from its icon by the clock.</span>
+              </span>
+              <select value={config.keepInTray ? "on" : "off"} onChange={(event) => updateConfig({ keepInTray: event.target.value === "on" })}>
+                <option value="off">Off</option>
+                <option value="on">On</option>
+              </select>
+            </label>
+            <div className="theme-hint">Your PC stays awake while an agent works. The screen can still turn off.</div>
+          </section>
+          )}
+
           {activeSection === "workspace" && (
           <section className="settings-section-card">
             <div className="settings-block-title">Workspace</div>
@@ -824,14 +871,24 @@ export default function SettingsPage({
                 onChange={(event) => updateUiPref({ confirmChatDelete: event.target.value === "ask" })}
               >
                 <option value="ask">Ask first</option>
-                <option value="instant">Delete immediately</option>
+                <option value="instant">Delete, and offer Undo</option>
               </select>
             </label>
             <div className="theme-hint">
-              When set to ask, deleting a chat opens a confirmation dialog.
+              A deleted chat can be brought back with Undo for ten seconds. A chat whose agent is working always asks.
             </div>
           </section>
           )}
+
+          {activeSection === "workspace" && (
+            <ProjectImport backendUrl={backendUrl} savedProjects={savedProjects} onAddProjects={onAddProjects} />
+          )}
+
+          {activeSection === "voice" && (
+            <VoiceSettings backendUrl={backendUrl} uiPrefs={uiPrefs} updateUiPref={updateUiPref} />
+          )}
+
+          {activeSection === "memory" && <ProjectNotes backendUrl={backendUrl} repoRoot={activeRepoRoot} />}
 
           {activeSection === "memory" && (
           <section className="settings-section-card">
@@ -842,7 +899,7 @@ export default function SettingsPage({
                 className="settings-textarea"
                 value={assistantMemoryDraft}
                 onChange={(event) => setAssistantMemoryDraft(event.target.value)}
-                placeholder="Add stable preferences, project conventions, names, or behavior notes to pass as persistent context."
+                placeholder="What every agent should know in all projects, such as how you like answers."
               />
             </label>
             <label className="field">
@@ -854,7 +911,8 @@ export default function SettingsPage({
               />
               <small className="theme-hint">
                 When you switch to another provider, it gets at least this many recent messages, more up to about
-                24,000 characters, plus your first message. 0 carries nothing.
+                24,000 characters, your first message and what was done for each reply. A new chat also gets the titles
+                of recent chats in the project. 0 carries nothing.
               </small>
             </label>
           </section>
@@ -868,7 +926,6 @@ export default function SettingsPage({
           <TailscaleSection
             backendUrl={backendUrl}
             remoteAccessEnabledDraft={remoteAccessEnabledDraft}
-            setRemoteAccessEnabledDraft={setRemoteAccessEnabledDraft}
           />
           )}
 
@@ -879,17 +936,19 @@ export default function SettingsPage({
           {activeSection === "connections" && (
           <section className="settings-section-card settings-section-wide">
             <div className="settings-block-title">Remote Access</div>
-            <div className="danger-zone-copy">
-              Enable this to let the installed app accept connections from Tailscale or your local network.
-            </div>
-            <label className="field">
-              <span>Network exposure</span>
+            <label className="setting-row">
+              <span className="setting-row-text">
+                <span className="setting-row-label">Let phones connect directly</span>
+                <span className="setting-row-hint">
+                  Opens Cortex to other devices on your Wi-Fi and Tailscale. Leave it off if your phone is linked through your account. Takes effect when you press Save settings.
+                </span>
+              </span>
               <select
                 value={remoteAccessEnabledDraft ? "enabled" : "disabled"}
                 onChange={(event) => setRemoteAccessEnabledDraft(event.target.value === "enabled")}
               >
-                <option value="disabled">Disabled</option>
-                <option value="enabled">Enabled</option>
+                <option value="disabled">Off</option>
+                <option value="enabled">On</option>
               </select>
             </label>
             <div className="connection-guide">
@@ -1006,7 +1065,8 @@ export default function SettingsPage({
           <section className="settings-section-card settings-section-wide">
             <div className="settings-block-title">Danger zone</div>
             <div className="danger-zone-copy">
-              Clear cached local app data, saved project metadata, chat history, accepted diff baselines, and provider session state.
+              Delete all chats, plans and undo copies in every project in the sidebar, and all Cortex settings: memory, project
+              notes, saved keys and the phone link. Your code and each project's audit trail are kept.
             </div>
             <div className="settings-actions">
               <button
@@ -1014,7 +1074,7 @@ export default function SettingsPage({
                 className="danger-button"
                 onClick={() => setShowClearCacheConfirm(true)}
               >
-                Clear cache
+                Delete chats and settings
               </button>
             </div>
           </section>
@@ -1027,16 +1087,18 @@ export default function SettingsPage({
         <div className="confirm-overlay" onClick={() => setShowClearCacheConfirm(false)}>
           <div className="confirm-dialog" onClick={(event) => event.stopPropagation()}>
             <div className="confirm-badge">Danger</div>
-            <div className="confirm-title">Clear local app data?</div>
+            <div className="confirm-title">Delete all chats and settings?</div>
             <div className="confirm-copy">
-              This will remove saved chats, workspace diff baselines, cached project metadata, provider sessions, and local settings for known projects.
+              Chats, plans and undo copies are deleted in {clearRoots.length === 1 ? "this project" : `these ${clearRoots.length} projects`}, and so are
+              memory, project notes, saved keys and the phone link. Code and audit trails are kept. This cannot be undone.
             </div>
+            <div className="confirm-path" style={{ maxHeight: 160, overflowY: "auto", whiteSpace: "pre-wrap" }}>{clearRoots.join("\n")}</div>
             <div className="confirm-actions">
               <button type="button" className="secondary-button" onClick={() => setShowClearCacheConfirm(false)}>
                 Cancel
               </button>
               <button type="button" className="danger-button" onClick={onClearCache}>
-                Clear
+                Delete
               </button>
             </div>
           </div>

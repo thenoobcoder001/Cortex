@@ -8,7 +8,11 @@
 // other Ctrl combination belongs to the shell.
 export const SHORTCUTS = {
   palette: { key: "k", label: "K", whileTyping: true },
+  dictate: { key: "d", label: "D", whileTyping: true },
   newChat: { key: "n", label: "N", whileTyping: true },
+  voiceCall: { key: "d", label: "D", shift: true, whileTyping: true },
+  // In a text field Ctrl+Z belongs to the text.
+  undo: { key: "z", label: "Z" },
   toggleSidebar: { key: "b", label: "B" },
   toggleTerminal: { key: "`", code: "Backquote", label: "`", inTerminal: true },
   settings: { key: ",", code: "Comma", label: "," },
@@ -20,13 +24,14 @@ export function isMacPlatform(nav = typeof navigator !== "undefined" ? navigator
 }
 
 // Returns the id of the shortcut the event triggers, or null. Requires
-// Ctrl (Cmd on mac) and no Alt or Shift.
+// Ctrl (Cmd on mac), no Alt, and Shift only for the ones marked `shift`.
 export function matchShortcut(event, isMac = false) {
-  if (!event || event.altKey || event.shiftKey) return null;
+  if (!event || event.altKey) return null;
   const mod = isMac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
   if (!mod) return null;
   const key = String(event.key || "").toLowerCase();
   for (const [id, shortcut] of Object.entries(SHORTCUTS)) {
+    if (Boolean(event.shiftKey) !== Boolean(shortcut.shift)) continue;
     if (key === shortcut.key || (shortcut.code && event.code === shortcut.code)) return id;
   }
   return null;
@@ -45,7 +50,7 @@ export function shortcutAllowed(id, { typing = false, inTerminal = false } = {})
 export function shortcutKeys(id, isMac = false) {
   const shortcut = SHORTCUTS[id];
   if (!shortcut) return [];
-  return [isMac ? "⌘" : "Ctrl", shortcut.label];
+  return [isMac ? "⌘" : "Ctrl", ...(shortcut.shift ? [isMac ? "⇧" : "Shift"] : []), shortcut.label];
 }
 
 export function shortcutText(id, isMac = false) {

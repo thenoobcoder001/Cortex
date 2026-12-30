@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { DEFAULT_UI_PREFS } from "../app/constants.js";
 import {
   loadShowResourceDashboard,
+  DEFAULT_THEME_MODE,
   loadThemeMode,
   loadUiPrefs,
   saveShowResourceDashboard,
@@ -40,6 +41,7 @@ export default function useDisplayPrefs() {
   useEffect(() => {
     document.documentElement.dataset.theme = resolvedTheme;
     document.documentElement.style.colorScheme = resolvedTheme;
+    window.desktopApi?.setWindowTheme?.(resolvedTheme);
     saveThemeMode(themeMode);
   }, [resolvedTheme, themeMode]);
 
@@ -54,7 +56,7 @@ export default function useDisplayPrefs() {
 
   const updateUiPref = (patch) => setUiPrefs((prev) => ({ ...prev, ...patch }));
   const restoreDisplayDefaults = () => {
-    setThemeMode("dark");
+    setThemeMode(DEFAULT_THEME_MODE);
     setShowResourceDashboard(false);
     setUiPrefs({ ...DEFAULT_UI_PREFS });
   };

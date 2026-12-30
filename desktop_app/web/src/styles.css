@@ -623,28 +623,67 @@ button:disabled {
   padding-left: 4px;
 }
 
-.sidebar-section {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  min-height: 0;
+/* Settings on the left, the update button on the right, always in view. */
+.sidebar-footer {
+  margin-top: auto;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+  flex-shrink: 0;
 }
 
-.sidebar-section.fill {
-  flex: 1;
-}
-
-.sidebar-heading-row {
+.sidebar-footer-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding: 2px 8px 0;
+  gap: 8px;
 }
 
-.sidebar-label {
-  color: var(--text-faint);
+.sidebar-footer-note {
+  padding: 2px 10px 8px;
+  color: var(--text-muted);
   font-size: 12px;
+}
+
+.sidebar-update {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 8px;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.sidebar-update:not(:disabled):hover {
+  background: var(--panel-hover);
+  color: var(--text);
+}
+
+.sidebar-update.ready,
+.sidebar-update.ready:not(:disabled):hover {
+  padding: 0 12px 0 8px;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.sidebar-update.problem {
+  color: var(--danger, #dc2626);
+}
+
+.sidebar-update.busy svg {
+  animation: sidebar-update-spin 1.2s linear infinite;
+}
+
+@keyframes sidebar-update-spin {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sidebar-update.busy svg { animation: none; }
 }
 
 .sidebar-note {
@@ -751,7 +790,6 @@ button:disabled {
   line-height: 1;
 }
 
-.project-list,
 .explorer-list {
   display: flex;
   flex-direction: column;
@@ -946,9 +984,7 @@ button:disabled {
   color: var(--text);
 }
 
-.chat-rename-btn,
-.chat-settle-btn,
-.chat-delete-btn {
+.chat-settle-btn {
   width: 20px;
   height: 20px;
   min-width: 20px;
@@ -988,16 +1024,11 @@ button:disabled {
   flex: 0 0 auto;
 }
 
-.chat-sidebar-row:hover .chat-rename-btn,
 .chat-sidebar-row:hover .chat-settle-btn,
-.chat-sidebar-row:hover .chat-delete-btn,
-.chat-rename-btn:focus-visible,
-.chat-settle-btn:focus-visible,
-.chat-delete-btn:focus-visible {
+.chat-settle-btn:focus-visible {
   opacity: 1;
 }
 
-.chat-rename-btn:hover,
 .chat-settle-btn:hover {
   background: var(--panel-strong);
   color: var(--text);
@@ -1040,11 +1071,6 @@ button:disabled {
 .chat-sidebar-row.settled:not(.active) .chat-sidebar-item,
 .chat-sidebar-row.settled:not(.active) .chat-time {
   opacity: 0.6;
-}
-
-.chat-delete-btn:hover {
-  background: var(--danger);
-  color: white;
 }
 
 .chat-rename-confirm-btn,
@@ -1094,10 +1120,6 @@ button:disabled {
 .chat-sidebar-item.active .chat-dot {
   background: var(--accent);
   opacity: 1;
-}
-
-.project-menu-wrap {
-  position: relative;
 }
 
 .project-actions {
@@ -1273,6 +1295,8 @@ button:disabled {
   border-radius: 6px;
   transition: background 0.2s;
   min-width: 0;
+  /* As wide as the chat's own title, not the longest one in the list. */
+  field-sizing: content;
   max-width: min(44vw, 520px);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2143,6 +2167,30 @@ button:disabled {
   color: #ffd7d7;
 }
 
+.phone-projects-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 16px;
+  background: var(--panel-strong);
+  border-bottom: 1px solid var(--border);
+  color: var(--text);
+  font-size: 13px;
+}
+
+.phone-projects-banner span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.phone-projects-banner button {
+  flex: none;
+  padding: 4px 12px;
+}
+
 .recovery-banner {
   padding: 8px 16px;
   border-radius: 0;
@@ -2151,6 +2199,16 @@ button:disabled {
   color: #f3d69a;
   font-size: 13px;
   line-height: 1.4;
+}
+
+.unsaved-banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.unsaved-banner .tdiff-btn {
+  flex-shrink: 0;
 }
 
 .resource-dashboard {
@@ -3573,42 +3631,6 @@ button:disabled {
 }
 
 /* ── Update notice: a quiet card, not a full-width colour bar ── */
-.update-banner {
-  position: fixed;
-  right: 20px;
-  bottom: 20px;
-  z-index: 9999;
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  max-width: min(460px, calc(100vw - 32px));
-  padding: 12px 12px 12px 16px;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-lg);
-  background: var(--surface-raised);
-  box-shadow: var(--shadow);
-  color: var(--text);
-}
-
-.update-banner-text {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-  font-size: 13px;
-}
-
-.update-banner-text span {
-  color: var(--text-muted);
-}
-
-.update-banner-actions {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  flex: 0 0 auto;
-}
-
 /* ── Permission modes and approval requests ─────────────────────────── */
 .permission-mode-select.has-fallback {
   border-color: #f2c36c;
@@ -3763,6 +3785,35 @@ button:disabled {
   padding-top: 4px;
 }
 
+.setting-row-controls {
+  display: flex;
+  flex: none;
+  gap: 8px;
+}
+
+.setting-row-controls select {
+  min-width: 110px;
+}
+
+@media (max-width: 1040px) {
+  .setting-row-controls {
+    flex: 0 1 auto;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+}
+
+.settings-advanced {
+  border-top: 1px solid var(--border);
+}
+
+.settings-advanced summary {
+  padding: 14px 0;
+  color: var(--text-muted);
+  font-size: 13px;
+  cursor: pointer;
+}
+
 .setting-row-text {
   display: flex;
   flex-direction: column;
@@ -3836,7 +3887,7 @@ button:disabled {
 }
 
 /* -- Sidebar chat rows: the title gets the whole row; the time gives way
-      to Rename / Delete while the row is hovered or focused. -- */
+      to Settle and the ⋯ menu while the row is hovered or focused. -- */
 .chat-time {
   flex: none;
   margin-right: 6px;
@@ -3845,18 +3896,12 @@ button:disabled {
   font-variant-numeric: tabular-nums;
 }
 
-.chat-sidebar-row .chat-rename-btn,
-.chat-sidebar-row .chat-settle-btn,
-.chat-sidebar-row .chat-delete-btn {
+.chat-sidebar-row .chat-settle-btn {
   display: none;
 }
 
-.chat-sidebar-row:hover .chat-rename-btn,
 .chat-sidebar-row:hover .chat-settle-btn,
-.chat-sidebar-row:hover .chat-delete-btn,
-.chat-sidebar-row:focus-within .chat-rename-btn,
-.chat-sidebar-row:focus-within .chat-settle-btn,
-.chat-sidebar-row:focus-within .chat-delete-btn {
+.chat-sidebar-row:focus-within .chat-settle-btn {
   display: inline-flex;
   opacity: 1;
 }
@@ -3867,9 +3912,7 @@ button:disabled {
 }
 
 @media (hover: none) {
-  .chat-sidebar-row .chat-rename-btn,
-  .chat-sidebar-row .chat-settle-btn,
-  .chat-sidebar-row .chat-delete-btn {
+  .chat-sidebar-row .chat-settle-btn {
     display: inline-flex;
     opacity: 1;
   }
@@ -3951,4 +3994,29 @@ button:disabled {
   .conversation-scroll {
     padding: 20px 16px;
   }
+}
+
+/* Settings > Workspace: folders from other apps */
+.import-list { display: flex; flex-direction: column; max-height: 340px; overflow-y: auto; margin: 8px 0; }
+.import-item { display: flex; align-items: center; gap: 12px; padding: 8px 4px; cursor: pointer; }
+.import-item input { width: auto; flex: none; }
+.import-item .setting-row-hint { overflow-wrap: anywhere; }
+.import-source { margin-left: auto; flex: none; font-size: 12px; opacity: 0.7; }
+.import-actions { display: flex; gap: 8px; justify-content: flex-end; }
+
+.show-earlier { display: flex; justify-content: center; gap: 8px; }
+
+/* The message box grows with what is typed (its max height is set above). */
+.composer-panel textarea { field-sizing: content; }
+
+.chat-unshown {
+  margin: auto;
+  max-width: 460px;
+  padding: 24px;
+  text-align: center;
+  color: var(--text-muted);
+}
+
+.chat-unshown strong {
+  color: var(--text);
 }

@@ -50,17 +50,18 @@ const PHRASES = {
 };
 const ORDER = ["edit", "command", "read", "search", "list", "web", "tool", "agent", "plan"];
 
-// "made 1 edit, ran 2 commands, read 3 files · 1 failed"
-export function summarizeActivity(steps) {
-  const list = Array.isArray(steps) ? steps : [];
+// "made 1 edit, ran 2 commands, read 3 files · 1 failed". A declined step
+// never happened, so it only counts as declined.
+// `waiting`: a card is open, so what hasn't ended may not have run at all.
+export function summarizeActivity(steps, { waiting = false } = {}) {
+  const list = (Array.isArray(steps) ? steps : []).filter((step) => !waiting || step.status !== "running");
   const counts = new Map();
-  for (const step of list) counts.set(step.kind, (counts.get(step.kind) || 0) + 1);
+  for (const step of list) if (step.status !== "declined") counts.set(step.kind, (counts.get(step.kind) || 0) + 1);
   const parts = ORDER.filter((kind) => counts.get(kind)).map((kind) => PHRASES[kind](counts.get(kind)));
   const failed = list.filter((step) => step.status === "failed").length;
   const declined = list.filter((step) => step.status === "declined").length;
   const problems = [failed && `${failed} failed`, declined && `${declined} declined`].filter(Boolean);
-  const text = parts.join(", ");
-  return problems.length ? `${text} · ${problems.join(", ")}` : text;
+  return [parts.join(", "), problems.join(", ")].filter(Boolean).join(" · ");
 }
 
 // 800 -> "0.8s", 12000 -> "12s", 73000 -> "1m 13s", 3600000 -> "1h 0m"

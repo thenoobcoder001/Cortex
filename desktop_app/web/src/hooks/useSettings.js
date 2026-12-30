@@ -1,12 +1,19 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { SAVED_PROJECTS_KEY } from "../app/constants.js";
-import { normalizeProject } from "../app/utils.js";
+import { keepEdit, normalizeProject, projectsToClear } from "../app/utils.js";
 
-// Editable copies of the backend config shown on the Settings page. They are
-// refreshed from every new snapshot config and only saved on "Save".
+const savedSettings = (config) => ({
+  openaiApiKey: config.openaiApiKey || "",
+  assistantMemory: config.assistantMemory || "",
+  contextCarryMessages: String(config.contextCarryMessages ?? 5),
+  promptPreset: config.promptPreset || "code",
+  remoteAccessEnabled: Boolean(config.remoteAccessEnabled),
+});
+
+// Editable copies of the backend config shown on the Settings page, saved on
+// "Save". The status poll brings the config again every few seconds; a field
+// follows it only while it hasn't been edited.
 export function useSettingsDrafts({ snapshot }) {
-  const [groqApiKeyDraft, setGroqApiKeyDraft] = useState("");
-  const [geminiApiKeyDraft, setGeminiApiKeyDraft] = useState("");
   const [openaiApiKeyDraft, setOpenaiApiKeyDraft] = useState("");
   const [assistantMemoryDraft, setAssistantMemoryDraft] = useState("");
   const [contextCarryMessagesDraft, setContextCarryMessagesDraft] = useState("5");
@@ -18,24 +25,23 @@ export function useSettingsDrafts({ snapshot }) {
   const [showDeleteSettingsConfirm, setShowDeleteSettingsConfirm] = useState(false);
   const [providerTestState, setProviderTestState] = useState({});
 
+  const lastSaved = useRef(savedSettings({}));
+
   useEffect(() => {
     if (!snapshot?.config) {
       return;
     }
-    setGroqApiKeyDraft(snapshot.config.apiKey || "");
-    setGeminiApiKeyDraft(snapshot.config.geminiApiKey || "");
-    setOpenaiApiKeyDraft(snapshot.config.openaiApiKey || "");
-    setAssistantMemoryDraft(snapshot.config.assistantMemory || "");
-    setContextCarryMessagesDraft(String(snapshot.config.contextCarryMessages ?? 5));
-    setSettingsPromptPreset(snapshot.config.promptPreset || "code");
-    setRemoteAccessEnabledDraft(Boolean(snapshot.config.remoteAccessEnabled));
+    const before = lastSaved.current;
+    const saved = savedSettings(snapshot.config);
+    lastSaved.current = saved;
+    setOpenaiApiKeyDraft((draft) => keepEdit(draft, before.openaiApiKey, saved.openaiApiKey));
+    setAssistantMemoryDraft((draft) => keepEdit(draft, before.assistantMemory, saved.assistantMemory));
+    setContextCarryMessagesDraft((draft) => keepEdit(draft, before.contextCarryMessages, saved.contextCarryMessages));
+    setSettingsPromptPreset((draft) => keepEdit(draft, before.promptPreset, saved.promptPreset));
+    setRemoteAccessEnabledDraft((draft) => keepEdit(draft, before.remoteAccessEnabled, saved.remoteAccessEnabled));
   }, [snapshot?.config]);
 
   return {
-    groqApiKeyDraft,
-    setGroqApiKeyDraft,
-    geminiApiKeyDraft,
-    setGeminiApiKeyDraft,
     openaiApiKeyDraft,
     setOpenaiApiKeyDraft,
     assistantMemoryDraft,
@@ -80,14 +86,14 @@ export function useSettingsActions({
     drafts.setNetworkSettingsSaving(true);
     try {
       await handleConfigUpdate({
-        repoRoot: repoDraft,
-        apiKey: drafts.groqApiKeyDraft,
-        geminiApiKey: drafts.geminiApiKeyDraft,
+        // Opening a project again would close the chat that is open in it.
+        ...(normalizeProject(repoDraft) === normalizeProject(snapshot?.config?.repoRoot || "") ? {} : { repoRoot: repoDraft }),
         openaiApiKey: drafts.openaiApiKeyDraft,
         promptPreset: drafts.settingsPromptPreset,
         assistantMemory: drafts.assistantMemoryDraft,
         contextCarryMessages: Number.parseInt(drafts.contextCarryMessagesDraft || "5", 10) || 0,
-        remoteAccessEnabled: drafts.remoteAccessEnabledDraft,
+        // The desktop switches this itself, below, and undoes it if that fails.
+        ...(window.desktopApi?.setRemoteAccess ? {} : { remoteAccessEnabled: drafts.remoteAccessEnabledDraft }),
       });
       if (window.desktopApi?.setRemoteAccess) {
         const nextDesktopConfig = await window.desktopApi.setRemoteAccess(drafts.remoteAccessEnabledDraft);
@@ -96,6 +102,8 @@ export function useSettingsActions({
       }
     } catch (nextError) {
       setError(String(nextError));
+      // Not asked for again by the next, unrelated save.
+      drafts.setRemoteAccessEnabledDraft(Boolean(snapshot?.config?.remoteAccessEnabled));
     } finally {
       drafts.setNetworkSettingsSaving(false);
     }
@@ -104,19 +112,13 @@ export function useSettingsActions({
   const handleClearCache = async () => {
     setError("");
     try {
-      const repoRoots = [...new Set(
-        [snapshot?.config?.repoRoot || "", ...savedProjects.map((project) => project.path)]
-          .map((value) => normalizeProject(value))
-          .filter(Boolean),
-      )];
+      const repoRoots = projectsToClear(snapshot?.config?.repoRoot || "", savedProjects);
       const nextSnapshot = await postJson("/api/cache/clear", { repoRoots });
       window.localStorage.removeItem(SAVED_PROJECTS_KEY);
       onCacheCleared();
       drafts.setShowClearCacheConfirm(false);
       setSnapshot(nextSnapshot);
       setRepoDraft(nextSnapshot.config.repoRoot);
-      drafts.setGroqApiKeyDraft("");
-      drafts.setGeminiApiKeyDraft("");
       drafts.setOpenaiApiKeyDraft("");
       drafts.setAssistantMemoryDraft("");
       drafts.setContextCarryMessagesDraft("5");
@@ -135,8 +137,6 @@ export function useSettingsActions({
       const nextSnapshot = await postJson("/api/config/delete", {});
       setSnapshot(nextSnapshot);
       setRepoDraft(nextSnapshot.config.repoRoot || "");
-      drafts.setGroqApiKeyDraft("");
-      drafts.setGeminiApiKeyDraft("");
       drafts.setOpenaiApiKeyDraft("");
       drafts.setAssistantMemoryDraft("");
       drafts.setContextCarryMessagesDraft(String(nextSnapshot.config.contextCarryMessages ?? 5));
@@ -157,8 +157,6 @@ export function useSettingsActions({
     try {
       const result = await postJson("/api/providers/test", {
         providerId,
-        apiKey: drafts.groqApiKeyDraft,
-        geminiApiKey: drafts.geminiApiKeyDraft,
         openaiApiKey: drafts.openaiApiKeyDraft,
       });
       drafts.setProviderTestState((current) => ({

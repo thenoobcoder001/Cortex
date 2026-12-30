@@ -1,5 +1,16 @@
-import { useEffect, useState } from "react";
-import { loadSavedProjects, normalizeProject, saveSavedProjects, upsertProject } from "../app/utils.js";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { postJson } from "../app/api.js";
+import { loadSavedProjects,
+ normalizeProject, saveSavedProjects, upsertProject } from "../app/utils.js";
+
+async function requestChats(targetUrl, repoRoot) {
+  const response = await fetch(`${targetUrl}/api/chats?repoRoot=${encodeURIComponent(repoRoot)}`);
+  const data = await response.json();
+  if (!response.ok) {
+    throw new Error(data.detail || `Chat list request failed (${response.status})`);
+  }
+  return Array.isArray(data.chats) ? data.chats : [];
+}
 
 // Saved projects in the sidebar, which ones are expanded, and the chat list
 // cached for each project that is not the active one.
@@ -38,6 +49,8 @@ export default function useProjects({ backendUrl, snapshot }) {
     });
   };
 
+  const expandRepos = (repoPaths) => setExpandedRepos((prev) => new Set([...prev, ...repoPaths]));
+
   const syncSavedProjects = (repoRoot) => {
     setSavedProjects((current) => {
       const nextProjects = upsertProject(current, repoRoot);
@@ -52,14 +65,7 @@ export default function useProjects({ backendUrl, snapshot }) {
     if (!normalizedRepoRoot || !targetUrl) {
       return [];
     }
-    const response = await fetch(
-      `${targetUrl}/api/chats?repoRoot=${encodeURIComponent(normalizedRepoRoot)}`,
-    );
-    const data = await response.json();
-    if (!response.ok) {
-      throw new Error(data.detail || `Chat list request failed (${response.status})`);
-    }
-    const chats = Array.isArray(data.chats) ? data.chats : [];
+    const chats = await requestChats(targetUrl, normalizedRepoRoot);
     setProjectChats((current) => ({
       ...current,
       [normalizedRepoRoot]: chats,
@@ -82,6 +88,13 @@ export default function useProjects({ backendUrl, snapshot }) {
   // fetchProjectChats is recreated each render; the listed state is what should trigger a fetch.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeRepoRoot, backendUrl, expandedRepos, projectChats, savedProjects]);
+
+  // Chats in these projects are the person's own; the backend asks for them
+  // once after an update (backend/knownChats.js) and ignores later calls.
+  const [projectsAtStart] = useState(() => savedProjects.map((project) => project.path));
+  useEffect(() => {
+    if (backendUrl) void postJson(backendUrl, "/api/projects/known", { paths: projectsAtStart }).catch(() => {});
+  }, [backendUrl, projectsAtStart]);
 
   // Saved projects whose folder is gone (moved, renamed, deleted). They stay
   // in the list, marked, until the person removes them. Rechecked when the
@@ -118,17 +131,38 @@ export default function useProjects({ backendUrl, snapshot }) {
     };
   }, [backendUrl, projectPathsKey]);
 
-  const chatsForProject = (repoRoot) => {
-    const projectPath = normalizeProject(repoRoot);
-    if (projectPath === activeRepoRoot) {
-      return snapshot?.chats || [];
-    }
-    return projectChats[projectPath] || [];
-  };
+  // Pinned chats show whether their project is unfolded or not, so every list is
+  // needed. After the window has opened, one at a time, and drawn once.
+  useEffect(() => {
+    if (!backendUrl || !projectPathsKey) return undefined;
+    let cancelled = false;
+    const timer = window.setTimeout(async () => {
+      const lists = {};
+      for (const repoRoot of projectPathsKey.split("\n").map(normalizeProject)) {
+        if (cancelled) return;
+        lists[repoRoot] = await requestChats(backendUrl, repoRoot).catch(() => null);
+      }
+      if (!cancelled) setProjectChats((current) => ({ ...lists, ...current }));
+    }, 500);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [backendUrl, projectPathsKey]);
+
+  // Every known chat list by project, the open project's straight from the snapshot.
+  const activeChats = snapshot?.chats;
+  const chatsByRepo = useMemo(
+    () => (activeRepoRoot && activeChats ? { ...projectChats, [activeRepoRoot]: activeChats } : projectChats),
+    [activeChats, activeRepoRoot, projectChats],
+  );
+  const chatsForProject = useCallback((repoRoot) => chatsByRepo[normalizeProject(repoRoot)] || [], [chatsByRepo]);
 
   return {
     activeRepoRoot,
+    chatsByRepo,
     chatsForProject,
+    expandRepos,
     expandedRepos,
     fetchProjectChats,
     missingProjects,

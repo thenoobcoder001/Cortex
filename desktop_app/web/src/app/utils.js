@@ -62,16 +62,24 @@ export function providerCliLaunchCommand(snapshot) {
   return providerCliCommand(snapshot?.config?.model || "");
 }
 
+export const DEFAULT_THEME_MODE = "light";
+const LIGHT_DEFAULT_KEY = "cortex.theme-light-default";
+
 export function loadThemeMode() {
   try {
     const stored = window.localStorage.getItem(THEME_MODE_STORAGE_KEY);
+    // Earlier versions saved their dark default as if it had been picked, so
+    // that one gives way to the light default once.
+    const lightByDefault = window.localStorage.getItem(LIGHT_DEFAULT_KEY);
+    window.localStorage.setItem(LIGHT_DEFAULT_KEY, "1");
+    if (stored === "dark" && !lightByDefault) return DEFAULT_THEME_MODE;
     if (stored === "light" || stored === "dark" || stored === "system") {
       return stored;
     }
   } catch {
     // ignore
   }
-  return "dark";
+  return DEFAULT_THEME_MODE;
 }
 
 export function saveThemeMode(mode) {
@@ -163,9 +171,6 @@ export function providerStateForGroup(group, providers) {
   if (group === "Claude") {
     return providers?.claude || { available: false, connected: false };
   }
-  if (group === "Gemini") {
-    return providers?.gemini || { available: false, connected: false };
-  }
   if (group === "Antigravity") {
     return providers?.antigravity || { available: false, connected: false };
   }
@@ -174,9 +179,6 @@ export function providerStateForGroup(group, providers) {
   }
   if (group === "Hermes") {
     return providers?.hermes || { available: false, connected: false };
-  }
-  if (group === "Groq") {
-    return providers?.groq || { available: false, connected: false };
   }
   return { available: false, connected: false };
 }
@@ -210,21 +212,62 @@ export function cleanResponse(text) {
   return cleaned.trim().replace(/\n{3,}/g, "\n\n");
 }
 
+// What the chat shows for a saved message, worked out once per message.
+const shownMessages = new WeakMap();
+function shownMessage(message) {
+  let shown = shownMessages.get(message);
+  if (!shown) {
+    const content = String(message.content || "");
+    shown = {
+      ...message,
+      content:
+        message.role === "assistant"
+          ? cleanResponse(content)
+          : message.role === "user" ? stripPresetPrefix(content) : content.trim(),
+    };
+    shownMessages.set(message, shown);
+  }
+  return shown;
+}
+
+// Would these two draw the same row? Compared by content, not by identity.
+export function sameMessage(a, b) {
+  if (a === b) return true;
+  if (a.content !== b.content || a.role !== b.role) return false;
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
+  for (const key of keys) {
+    if (a[key] === b[key]) continue;
+    if (JSON.stringify(a[key]) !== JSON.stringify(b[key])) return false;
+  }
+  return true;
+}
+
+// Whether the chat keeps following new text after a scroll. Any move up stops
+// it, however small the steps; coming back down near the end starts it again.
+// `was`: { follow, top } from the last time.
+export function followAfterScroll(was, { scrollHeight, scrollTop, clientHeight }) {
+  const fromEnd = scrollHeight - scrollTop - clientHeight;
+  if (fromEnd <= 2) return { follow: true, top: scrollTop };
+  if (scrollTop < was.top - 2) return { follow: false, top: scrollTop };
+  if (scrollTop > was.top) return { follow: was.follow || fromEnd < 60, top: scrollTop };
+  return was; // a pixel or two up: it adds up with the next
+}
+
+// The saved messages with the reply that Stop cut short. The backend may have
+// saved it already, without the space or line break it was cut after.
+export function withPartialReply(messages, partial) {
+  const last = messages.at(-1);
+  if (last?.role === "assistant" && String(last.content || "").trim() === partial.trim()) return messages;
+  return [...messages, { role: "assistant", content: partial, incomplete: true }];
+}
+
 // Messages shown in the conversation: saved snapshot messages (cleaned up for
 // display) followed by the active chat's in-flight turn, if any.
 export function buildDisplayMessages(messages, pendingTurn) {
   const visible = (messages || [])
     .filter((message) => ["user", "assistant", "system"].includes(message.role))
     .filter((message) => String(message.content || "").trim().length > 0)
-    .map((message) => ({
-      ...message,
-      content:
-        message.role === "assistant"
-          ? cleanResponse(String(message.content || ""))
-          : message.role === "user"
-            ? stripPresetPrefix(String(message.content || ""))
-            : String(message.content || "").trim(),
-    }));
+    .map(shownMessage);
 
   // Once the backend has saved the user's message (the `user_message` stream
   // event and status polls both carry it), the snapshot already ends with it.
@@ -262,6 +305,17 @@ export function projectLabel(repoRoot) {
     return "Workspace";
   }
   return repoRoot.split(/[/\\]/).filter(Boolean).at(-1) || repoRoot;
+}
+
+// A settings field when a new saved value arrives: what the user typed stays,
+// an untouched field follows the saved value.
+export function keepEdit(draft, savedBefore, savedNow) {
+  return draft === savedBefore ? savedNow : draft;
+}
+
+// The projects "Delete chats and settings" empties: the open one and the sidebar's.
+export function projectsToClear(repoRoot, savedProjects) {
+  return [...new Set([repoRoot, ...savedProjects.map((project) => project.path)].map((value) => normalizeProject(value)).filter(Boolean))];
 }
 
 export function normalizeProject(repoRoot) {

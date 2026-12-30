@@ -1,29 +1,24 @@
+import SidebarMenu from "./SidebarMenu.jsx";
+
 export default function ProjectContextMenu({
   left,
+  onClose,
   onCopyPath,
   onOpenFolder,
   onRemove,
   top,
 }) {
   return (
-    <div
-      className="project-menu fixed-menu"
-      style={{
-        position: "fixed",
-        top: `${top}px`,
-        left: `${left}px`,
-      }}
-      onClick={(event) => event.stopPropagation()}
-    >
-      <button type="button" onClick={onOpenFolder}>
-        Open folder
-      </button>
-      <button type="button" onClick={onCopyPath}>
-        Copy path
-      </button>
-      <button type="button" className="danger-action" onClick={onRemove}>
-        Remove from list
-      </button>
-    </div>
+    <SidebarMenu
+      label="Project options"
+      left={left}
+      top={top}
+      onClose={onClose}
+      items={[
+        { label: "Open folder", run: onOpenFolder },
+        { label: "Copy path", run: onCopyPath },
+        { label: "Remove from list", danger: true, run: onRemove },
+      ]}
+    />
   );
 }

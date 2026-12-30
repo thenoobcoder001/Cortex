@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { AlertTriangle, Check, CheckCheck, FilePen, ShieldAlert, Terminal, X } from "lucide-react";
 import { displayCommand } from "../app/auditActions.js";
+import { diffInProject, pathInProject } from "../app/projectPaths.js";
 
 const KIND_LABELS = {
   command: "Run a command",
@@ -39,15 +40,20 @@ function ApprovalCard({ approval, answering, onRespond }) {
           <code>{command.raw}</code>
         </div>
       )}
-      {approval.path && <div className="approval-card-path" title={approval.path}>{approval.path}</div>}
+      {approval.path && <div className="approval-card-path" title={approval.path}>{pathInProject(approval.path, approval.repoRoot)}</div>}
       {approval.reason && <div className="approval-card-reason">{approval.reason}</div>}
       {approval.diff && (
         <>
           <button type="button" className="approval-card-toggle" onClick={() => setShowDiff((value) => !value)}>
             {showDiff ? "Hide changes" : "Show changes"}
           </button>
-          {showDiff && <pre className="approval-card-diff">{approval.diff}</pre>}
+          {showDiff && <pre className="approval-card-diff">{diffInProject(approval.diff, approval.repoRoot)}</pre>}
         </>
+      )}
+      {approval.canAlwaysAllow && (
+        <div className="approval-card-reason">
+          "Always allow" covers only this exact command, with {approval.toolName || "this tool"}, in {approval.cwd}.
+        </div>
       )}
       <div className="approval-card-actions">
         <button
@@ -65,7 +71,7 @@ function ApprovalCard({ approval, answering, onRespond }) {
             type="button"
             className="ghost-button approval-always"
             disabled={busy}
-            title="Allow this exact command for the rest of this chat without asking"
+            title={`Allow this exact command with ${approval.toolName || "this tool"} in ${approval.cwd} for the rest of this chat without asking`}
             onClick={() => void onRespond(approval, "approve", { alwaysAllow: true })}
           >
             <CheckCheck size={14} className="ui-icon" />

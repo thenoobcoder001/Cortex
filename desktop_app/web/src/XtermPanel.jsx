@@ -116,7 +116,7 @@ export default function XtermPanel({ backendUrl, chatId, repoRoot, onReady, onUn
       try {
         do {
           syncAgain = false;
-          const response = await fetch(`${backendUrl}/api/terminal?chatId=${encodeURIComponent(chatId)}`);
+          const response = await fetch(`${backendUrl}/api/terminal?chatId=${encodeURIComponent(chatId)}&have=${encodeURIComponent(sync.have())}`);
           const data = await response.json();
           if (response.ok && !disposed) {
             sync.applySnapshot(data);

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { draftKey } from "../app/drafts.js";
 import { normalizeProject } from "../app/utils.js";
 
 // Create / switch / rename / delete chats, including the inline rename and
@@ -16,6 +17,9 @@ export default function useChats({
   setPendingTurns,
   setSendingChatIds,
   closeAllMenus,
+  drafts,
+  setDraft,
+  offerUndo,
 }) {
   const [renamingChat, setRenamingChat] = useState(null);
   const [renameChatDraft, setRenameChatDraft] = useState("");
@@ -43,17 +47,20 @@ export default function useChats({
       syncSavedProjects(nextSnapshot.config.repoRoot);
       void fetchProjectChats(nextSnapshot.config.repoRoot).catch(() => {});
     } catch (nextError) {
-      setError(String(nextError));
+      setError(String(nextError?.message || nextError));
     }
   };
 
   const handleDeleteChat = async (event, chatId, repoRoot = snapshot?.config?.repoRoot || "") => {
-    event.stopPropagation();
+    event?.stopPropagation();
+    const wasOpen = chatId === snapshot?.config?.activeChatId;
     setConfirmDeleteChat(null);
     setError("");
     try {
-      const nextSnapshot = await postJson("/api/chats/delete", { chatId, repoRoot });
+      const nextSnapshot = await postJson("/api/chats/delete", { chatId, repoRoot, undo: true });
       setSnapshot(nextSnapshot);
+      const typed = drafts[draftKey(repoRoot, chatId)] || "";
+      setDraft("", draftKey(repoRoot, chatId));
       setPendingTurns((current) => {
         const next = { ...current };
         delete next[chatId];
@@ -74,13 +81,24 @@ export default function useChats({
       // stopPropagation prevents workspace-shell onClick from clearing open menus/dropdowns.
       // Explicitly close all of them so nothing can block the textarea after delete.
       closeAllMenus();
+      offerUndo("Chat deleted", async () => {
+        try {
+          const restored = await postJson("/api/chats/restore", { chatId, repoRoot });
+          setSnapshot(restored);
+          if (typed) setDraft(typed, draftKey(repoRoot, chatId));
+          void fetchProjectChats(repoRoot).catch(() => {});
+          // Back to it, unless another chat has been opened since.
+          if (wasOpen && !restored.config.activeChatId) await handleActivateChat(chatId, repoRoot);
+        } catch (nextError) {
+          setError(String(nextError));
+        }
+      });
     } catch (nextError) {
       setError(String(nextError));
     }
   };
 
-  const handleStartRenameChat = (event, chat, repoRoot = snapshot?.config?.repoRoot || "") => {
-    event.stopPropagation();
+  const handleStartRenameChat = (chat, repoRoot = snapshot?.config?.repoRoot || "") => {
     setRenamingChat({
       chatId: chat.chatId,
       repoRoot: normalizeProject(repoRoot),
@@ -127,9 +145,18 @@ export default function useChats({
     }
   };
 
+  const handlePinChat = async (chat, pinned, repoRoot) => {
+    setError("");
+    try {
+      setSnapshot(await postJson("/api/chats/pin", { chatId: chat.chatId, repoRoot, pinned }));
+      void fetchProjectChats(repoRoot).catch(() => {});
+    } catch (nextError) {
+      setError(String(nextError));
+    }
+  };
+
   // Settle (move out of the main list) or bring back a chat. Nothing is deleted.
-  const handleSettleChat = async (event, chat, settled, repoRoot = snapshot?.config?.repoRoot || "") => {
-    event.stopPropagation();
+  const handleSettleChat = async (chat, settled, repoRoot = snapshot?.config?.repoRoot || "") => {
     setError("");
     try {
       const nextSnapshot = await postJson("/api/chats/settle", {
@@ -148,6 +175,7 @@ export default function useChats({
         }));
       }
       void fetchProjectChats(repoRoot).catch(() => {});
+      if (settled) offerUndo("Chat settled", () => handleSettleChat(chat, false, repoRoot));
     } catch (nextError) {
       setError(String(nextError));
     }
@@ -160,6 +188,7 @@ export default function useChats({
     handleCancelRenameChat,
     handleDeleteChat,
     handleNewChat,
+    handlePinChat,
     handleStartRenameChat,
     handleSubmitRenameChat,
     renameChatDraft,

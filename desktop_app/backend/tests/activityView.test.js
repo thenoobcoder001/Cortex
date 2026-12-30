@@ -2,7 +2,10 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
+const { createElement } = require("react");
+const { renderToStaticMarkup } = require("react-dom/server");
 const { ACTIVITY_KINDS } = require("../activity");
+const { loadWeb } = require("./support/webModule");
 
 // The chat's step-log helpers live in the web app (an ES module).
 const modulePath = path.join(__dirname, "..", "..", "web", "src", "app", "activity.js");
@@ -36,12 +39,22 @@ test("summary line and durations", async () => {
     { kind: "edit", status: "done" },
     { kind: "search", status: "declined" },
   ];
-  assert.equal(summarizeActivity(steps), "made 1 edit, ran 2 commands, read 1 file, searched once · 1 failed, 1 declined");
+  assert.equal(summarizeActivity(steps), "made 1 edit, ran 2 commands, read 1 file · 1 failed, 1 declined");
+  assert.equal(summarizeActivity([{ kind: "command", status: "declined" }]), "1 declined");
   assert.equal(summarizeActivity([]), "");
   assert.equal(formatDuration(800), "0.8s");
   assert.equal(formatDuration(12000), "12s");
   assert.equal(formatDuration(73000), "1m 13s");
   assert.equal(formatDuration(3_660_000), "1h 1m");
+});
+
+test("a step that waits for approval is not said to have run", async (t) => {
+  const { default: ActivityLog } = await loadWeb(t, "/src/components/ActivityLog.jsx");
+  const line = (steps, more) => /activity-summary-time">.*?<\/button>/s.exec(renderToStaticMarkup(createElement(ActivityLog, { activity: { live: true, startedAt: Date.now(), steps }, ...more })))[0].replace(/<[^>]+>/g, "").split(">").at(-1);
+  const asked = { id: "2", kind: "command", label: "git push", status: "running" };
+  assert.equal(line([asked], { waiting: true }), "Waiting for your approval");
+  assert.equal(line([{ id: "1", kind: "command", label: "ls", status: "done" }, asked], { waiting: true }), "Waiting for your approval· ran 1 command");
+  assert.match(line([asked], {}), /^Working for .*· ran 1 command$/);
 });
 
 test("every backend activity kind has a summary phrase", async () => {

@@ -1,0 +1,99 @@
+/* The left sidebar: what to start, what waits, pinned chats, then projects and their chats. */
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+.sidebar { gap: 0; padding: 10px 8px 12px; }
+/* Solid: as a drawer it lies over the chat, whose text showed through. */
+:root:not([data-theme="light"]) .sidebar { background: #1f1f1f; }
+/* Positioned, so the labels for screen readers stay inside it. */
+.side-scroll { position: relative; flex: 1; min-height: 0; overflow: hidden auto; scrollbar-gutter: stable; }
+.side-scroll > * { margin-right: 2px; }
+
+.side-top { display: flex; flex-direction: column; gap: 1px; padding-bottom: 10px; flex-shrink: 0; }
+.side-row,
+.side-more {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  font-size: 14px;
+  text-align: left;
+}
+.side-row { gap: 10px; min-height: 34px; padding: 0 10px; }
+.side-row svg { flex: none; color: var(--text-muted); }
+.side-row-label { flex: 1; }
+.side-row:hover, .side-more:hover, .project-add:hover, .chat-more-btn:hover { background: var(--panel-hover); }
+.sidebar kbd { color: var(--text-muted); font: 11px var(--font-sans); opacity: 0; }
+.side-row:hover kbd, .side-row:focus-visible kbd { opacity: 1; }
+.sidebar :is(button, input):focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+/* The one row that asks for something, so the only one with a colour. */
+.side-needs { margin-top: 6px; padding: 6px 10px; background: var(--accent-soft); }
+.side-needs svg, .navbar-needs { color: var(--accent-text); }
+.navbar-needs { flex: none; background: var(--accent-soft); }
+.side-two { display: flex; flex: 1; flex-direction: column; min-width: 0; line-height: 1.35; }
+.side-sub { overflow: hidden; color: var(--text-muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+
+.side-heading {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  margin: 0;
+  padding: 0 4px 0 10px;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+.project-add { margin-left: auto; }
+.side-shelf { padding-bottom: 10px; }
+.side-more { min-height: 28px; padding: 0 12px; color: var(--text-muted); font-size: 12px; }
+
+.project-add, .chat-more-btn {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-muted);
+}
+.project-item:focus-within :is(.project-action-btn, .project-menu-trigger) { opacity: 1; }
+.sidebar .project-main { min-width: 0; padding: 7px 10px; }
+.sidebar .project-name { flex: 1; }
+.sidebar .project-name .chat-truncate { flex: 0 1 auto; }
+.sidebar .project-detail-list { margin: 0 0 6px 17px; padding-left: 6px; }
+.sidebar .chat-sidebar-item { color: var(--text-muted); padding: 5px 8px; gap: 8px; }
+.sidebar .chat-sidebar-row.active .chat-sidebar-item { color: var(--text); }
+.sidebar .chat-time, .sidebar .chat-settled-toggle { color: var(--text-muted); }
+.chat-project { flex: 0 1 auto; max-width: 45%; overflow: hidden; color: var(--text-muted); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Settle and ⋯ take the place of the time while a row is pointed at. */
+.chat-sidebar-row .chat-more-btn { display: none; width: 22px; height: 22px; }
+.chat-sidebar-row .chat-settle-btn { width: 22px; height: 22px; flex-basis: 22px; color: var(--text-muted); }
+.chat-sidebar-row:is(:hover, :focus-within, .menu-open) .chat-more-btn { display: inline-grid; }
+.chat-sidebar-row:is(:hover, :focus-within, .menu-open) .chat-project { display: none; }
+@media (hover: none) { .chat-sidebar-row .chat-more-btn { display: inline-grid; } }
+.side-menu { min-width: 150px; padding: 5px; gap: 0; border-radius: 10px; background: var(--menu-bg); box-shadow: 0 8px 28px rgba(0, 0, 0, 0.24); }
+.side-menu button { padding: 8px 10px; border-radius: 6px; }
+.side-menu button:focus { background: var(--panel-hover); outline: none; }
+.side-menu .danger-action { color: var(--danger); }
+
+.sidebar .sidebar-footer { margin-top: 0; padding: 8px 2px 0; }
+.sidebar .sidebar-footer-row { justify-content: flex-start; gap: 2px; }
+.sidebar .sidebar-update { margin-left: auto; }
+.sidebar .sidebar-settings { padding: 0 8px; }
+.side-undo { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 6px; padding: 4px 4px 4px 10px; border-radius: 6px; background: var(--panel-strong); font-size: 13px; }
+.side-undo button { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 8px; border: none; border-radius: 5px; background: transparent; color: var(--accent-text); font-size: 13px; font-weight: 600; }
+.side-undo button:hover { background: var(--panel-hover); }
+.side-notice { margin: 8px 10px 0; padding: 8px 10px; border-radius: 6px; background: var(--panel-strong); font-size: 13px; line-height: 1.45; }
+.side-notice p { margin: 0 0 4px; }
+.side-notice div { display: flex; gap: 4px; margin-left: -8px; }
+.side-notice button { height: 26px; padding: 0 8px; border: none; border-radius: 5px; background: transparent; color: var(--accent-text); font-size: 13px; font-weight: 600; }
+.side-notice button:hover { background: var(--panel-hover); }
+

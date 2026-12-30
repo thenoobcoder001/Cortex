@@ -39,7 +39,7 @@ export const PERMISSION_MODE_OPTIONS = [
   { value: "read-only", label: "Read-only", hint: "Reads and searches only. No edits or commands." },
   { value: "supervised", label: "Supervised", hint: "Asks before every edit and every command." },
   { value: "auto-accept-edits", label: "Auto-accept edits", hint: "Edits run; asks before commands." },
-  { value: "full-access", label: "Full access", hint: "Edits and commands run without asking; risky commands still ask." },
+  { value: "full-access", label: "Full access", hint: "Works in any folder and online without asking. Deleting folders, force pushes, publishing and uploads still ask." },
 ];
 
 export const EXTERNAL_EDITOR_OPTIONS = [
@@ -69,13 +69,14 @@ export const PROVIDER_INSTALL_HINTS = {
 // Settings page sections; `icon` is a key into SettingsPage's NAV_ICONS.
 export const SETTINGS_SECTIONS = [
   // `saves`: the section has fields that only apply after "Save settings".
-  { id: "general", label: "General", icon: "sliders", description: "How Cortex looks and how the composer behaves. Changes apply right away." },
+  { id: "general", label: "General", icon: "sliders", description: "How Cortex looks, how a new chat starts and what happens while you are away. Changes apply right away." },
   { id: "workspace", label: "Workspace", icon: "folder", description: "The project folder and the default prompt mode.", saves: true },
+  { id: "voice", label: "Voice", icon: "mic", description: "Dictate messages, or talk to the agent and hear its answers. Your voice is recognised on this PC and never uploaded." },
   { id: "memory", label: "Memory", icon: "brain", description: "Notes the agent always sees, and how much of a chat carries over.", saves: true },
   { id: "connections", label: "Connections", icon: "link", description: "Reach this desktop from your phone: relay, Tailscale or local network.", saves: true },
   { id: "providers", label: "Providers", icon: "bot", description: "The coding agents installed on this machine and whether they are signed in." },
   { id: "updates", label: "Updates", icon: "refresh", description: "The installed version and new releases." },
-  { id: "danger", label: "Danger zone", icon: "alert", description: "Clear cached data or reset Cortex. These cannot be undone." },
+  { id: "danger", label: "Danger zone", icon: "alert", description: "Delete chats and settings. This cannot be undone." },
 ];
 
 export const FALLBACK_APP_VERSION = "0.0.9";
@@ -97,4 +98,14 @@ export const DEFAULT_UI_PREFS = {
   codeWrap: false,
   enterToSend: true,
   confirmChatDelete: true,
+  voiceAccess: "chat", // spoken requests use the chat's mode, or "supervised" to always ask first
+  voiceAutoSend: true,
+  voiceInterrupt: true,
+  voiceUpdates: false, // "Running a command", "Still working on it" during a call
+  voiceReplies: "summary", // "summary" | "full" | "off"
+  voiceName: "",
+  microphone: "", // a deviceId; empty is the one Windows uses
+  voiceRate: 1,
+  // The natural voice: "full" sounds best, "light" starts sooner.
+  voiceQuality: "full",
 };

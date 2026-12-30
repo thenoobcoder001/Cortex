@@ -74,5 +74,5 @@ export default function useApprovals({ snapshot, postJson, setError }) {
   const activeChatId = snapshot?.config?.activeChatId || "";
   const activeApprovals = useMemo(() => list.filter((approval) => approval.chatId === activeChatId), [list, activeChatId]);
 
-  return { activeApprovals, answering, handleApprovalEvent, respond, waitingChatIds };
+  return { activeApprovals, answering, handleApprovalEvent, pending: list, respond, waitingChatIds };
 }

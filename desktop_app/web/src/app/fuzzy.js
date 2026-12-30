@@ -93,11 +93,23 @@ export function fuzzyMatch(query, text) {
   return seq.score > sub.score ? seq : sub;
 }
 
+// False when the letters are strewn about ("heron" in "the database
+// migration"): neither in one piece nor, in a title, a short form of its words
+// ("newc" for "New chat", "tsb" for "Toggle sidebar").
+function isClearMatch(text, positions, { inTitle }) {
+  const starts = positions.filter((pos, i) => i === 0 || pos !== positions[i - 1] + 1);
+  if (starts.length === 1 || !inTitle) return starts.length === 1;
+  const words = starts.filter((pos) => isWordStart(text, pos)).length;
+  return words === starts.length || (positions.length <= 4 && words >= 2 && isWordStart(text, starts[0]));
+}
+
 // Filters and ranks palette items. Each item has a `title` and optional
 // `keywords` (string). Every whitespace-separated word of the query has to
 // match the title or the keywords; title matches count for more. Results keep
 // their original order when scores tie, and carry `matches` (title character
-// positions) for highlighting.
+// positions) for highlighting. From three letters on, items that match only by
+// strewn letters are left out when another matches clearly; otherwise they are
+// marked `scattered`.
 export function filterItems(items, query, { limit = Infinity } = {}) {
   const tokens = String(query || "").trim().split(/\s+/).filter(Boolean);
   if (!tokens.length) return items.slice(0, limit).map((item) => ({ ...item, matches: [] }));
@@ -107,12 +119,16 @@ export function filterItems(items, query, { limit = Infinity } = {}) {
     const title = String(item.title || "");
     const extra = `${item.subtitle || ""} ${item.keywords || ""}`;
     let total = 0;
+    let scattered = false;
     const matches = new Set();
     for (const token of tokens) {
       const inTitle = fuzzyMatch(token, title);
       const inExtra = fuzzyMatch(token, extra);
       const extraScore = inExtra ? inExtra.score * 0.6 : -Infinity;
-      if (inTitle && inTitle.score >= extraScore) {
+      const clearTitle = Boolean(inTitle && isClearMatch(title, inTitle.positions, { inTitle: true }));
+      const clearExtra = Boolean(inExtra && isClearMatch(extra, inExtra.positions, { inTitle: false }));
+      if (token.length >= 3 && !clearTitle && !clearExtra) scattered = true;
+      if (inTitle && (clearTitle === clearExtra ? inTitle.score >= extraScore : clearTitle)) {
         total += inTitle.score;
         inTitle.positions.forEach((pos) => matches.add(pos));
       } else if (inExtra) {
@@ -121,11 +137,14 @@ export function filterItems(items, query, { limit = Infinity } = {}) {
         return;
       }
     }
-    ranked.push({ item, index, score: total + (item.boost || 0), matches: [...matches].sort((a, b) => a - b) });
+    ranked.push({ item, index, scattered, score: total + (item.boost || 0), matches: [...matches].sort((a, b) => a - b) });
   });
 
-  ranked.sort((a, b) => b.score - a.score || a.index - b.index);
-  return ranked.slice(0, limit).map(({ item, matches }) => ({ ...item, matches }));
+  const clear = ranked.filter(({ scattered }) => !scattered);
+  return (clear.length ? clear : ranked)
+    .sort((a, b) => b.score - a.score || a.index - b.index)
+    .slice(0, limit)
+    .map(({ item, matches, scattered }) => ({ ...item, matches, ...(scattered ? { scattered } : {}) }));
 }
 
 // Splits `text` into [{ text, match }] runs for highlighting.

@@ -69,7 +69,7 @@ export default function ActivityLog({ activity, onOpenAudit, stopped = false, wa
   const elapsed = live
     ? formatDuration(now - (activity.startedAt || now))
     : formatDuration(activity.durationMs);
-  const summary = summarizeActivity(steps);
+  const summary = summarizeActivity(steps, { waiting: live && waiting });
   const current = live ? currentStep(steps) : null;
   const CurrentIcon = current ? KIND_ICONS[current.kind] || Wrench : null;
 

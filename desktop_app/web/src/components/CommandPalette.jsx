@@ -1,15 +1,16 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   Code, Cpu, Folder, FolderOpen, History, MessageSquare, MessageSquarePlus, Monitor, Moon, PanelLeft, Search,
-  Settings, SquareTerminal, Sun,
+  Mic, Phone, Settings, SquareTerminal, Sun,
 } from "lucide-react";
 import { filterItems, highlightSegments } from "../app/fuzzy.js";
-import { defaultPaletteItems, groupItems } from "../app/paletteCommands.js";
+import { defaultPaletteItems, groupItems, withMessageMatches } from "../app/paletteCommands.js";
 import { isMacPlatform, shortcutKeys } from "../app/shortcuts.js";
+import useMessageSearch from "../hooks/useMessageSearch.js";
 import "./commandPalette.css";
 
 const ICONS = {
-  Code, Cpu, Folder, FolderOpen, History, MessageSquare, MessageSquarePlus, Monitor, Moon, PanelLeft, Settings,
+  Code, Cpu, Folder, FolderOpen, History, MessageSquare, MessageSquarePlus, Mic, Monitor, Moon, PanelLeft, Phone, Settings,
   SquareTerminal, Sun,
 };
 const RESULT_LIMIT = 60;
@@ -23,12 +24,12 @@ function Highlighted({ text, positions }) {
 
 // Ctrl+K palette. `items` come from buildPaletteCommands(); choosing one
 // closes the palette and then runs it.
-export default function CommandPalette({ open, items, onClose }) {
+export default function CommandPalette({ open, items, onClose, searchMessages, onOpenChat }) {
   if (!open) return null;
-  return <PaletteDialog items={items} onClose={onClose} />;
+  return <PaletteDialog items={items} onClose={onClose} searchMessages={searchMessages} onOpenChat={onOpenChat} />;
 }
 
-function PaletteDialog({ items, onClose }) {
+function PaletteDialog({ items, onClose, searchMessages, onOpenChat }) {
   const listId = useId();
   const inputRef = useRef(null);
   const dialogRef = useRef(null);
@@ -36,12 +37,13 @@ function PaletteDialog({ items, onClose }) {
   const [activeIndex, setActiveIndex] = useState(0);
   const isMac = useMemo(() => isMacPlatform(), []);
 
+  const { chats: said, searching } = useMessageSearch(query.trim(), searchMessages);
   const groups = useMemo(() => {
     const ranked = query.trim()
       ? filterItems(items, query, { limit: RESULT_LIMIT })
       : filterItems(defaultPaletteItems(items), "");
-    return groupItems(ranked);
-  }, [items, query]);
+    return groupItems(withMessageMatches(ranked, said, query, onOpenChat));
+  }, [items, onOpenChat, query, said]);
   const flat = useMemo(() => groups.flatMap((group) => group.items), [groups]);
   const indexById = useMemo(() => new Map(flat.map((item, index) => [item.id, index])), [flat]);
   const safeIndex = flat.length ? Math.min(activeIndex, flat.length - 1) : -1;
@@ -162,7 +164,7 @@ function PaletteDialog({ items, onClose }) {
               setQuery(event.target.value);
               setActiveIndex(0);
             }}
-            placeholder="Search actions, chats, projects, models…"
+            placeholder="Search chats, messages, projects and actions…"
             role="combobox"
             aria-expanded="true"
             aria-controls={listId}
@@ -174,7 +176,7 @@ function PaletteDialog({ items, onClose }) {
           <kbd className="command-palette-esc">Esc</kbd>
         </div>
         <div id={listId} className="command-palette-list" role="listbox" aria-label="Commands">
-          {!flat.length && <div className="command-palette-empty">No matching commands</div>}
+          {!flat.length && <div className="command-palette-empty" role="status">{searching ? "Searching messages…" : "Nothing found"}</div>}
           {groups.map((group) => (
             <div key={group.name} role="group" aria-label={group.name} className="command-palette-group">
               <div className="command-palette-group-label" aria-hidden="true">{group.name}</div>

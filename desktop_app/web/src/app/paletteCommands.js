@@ -30,6 +30,10 @@ export function buildPaletteCommands(ctx) {
       keywords: "hide show collapse expand panel", run: () => actions.toggleSidebar?.() },
     { id: "action:toggle-terminal", group: "Actions", title: "Toggle terminal", icon: "SquareTerminal", shortcut: "toggleTerminal",
       keywords: "shell console open close", run: () => actions.toggleTerminal?.() },
+    ...(ctx.voiceActive ? [] : [{ id: "action:dictate", group: "Actions", title: ctx.dictating ? "Stop dictating" : "Dictate a message", icon: "Mic", shortcut: "dictate",
+      keywords: "talk speak microphone voice type dictation", run: () => actions.toggleDictation?.() }]),
+    { id: "action:voice-call", group: "Actions", title: ctx.voiceActive ? "End voice call" : "Start voice call", icon: "Phone", shortcut: "voiceCall",
+      keywords: "talk speak microphone hands free", run: () => actions.toggleVoiceCall?.() },
     { id: "action:settings", group: "Actions", title: "Open Settings", icon: "Settings", shortcut: "settings",
       keywords: "preferences options config", run: () => actions.openSettings?.() },
     { id: "action:audit", group: "Actions", title: "Open audit trail", icon: "History",
@@ -137,6 +141,28 @@ export function defaultPaletteItems(items, { chatLimit = 8 } = {}) {
     }
     return item.group !== "Models" && item.group !== "Open in";
   });
+}
+
+// Adds chats in which the query was said, for those not already listed by
+// name. They come first when no name holds the words as typed, and names that
+// match only by strewn letters give way to them.
+export function withMessageMatches(names, said, query, openChat) {
+  const ranked = said.length ? names.filter((item) => !item.scattered) : names;
+  const listed = new Set(ranked.map((item) => item.id));
+  const extra = said
+    .map((chat) => ({
+      id: `chat:${normalizeProject(chat.repoRoot)}:${chat.chatId}`,
+      group: "Said in a chat",
+      title: chat.title,
+      subtitle: `${projectLabel(chat.repoRoot)} · ${chat.snippet}`,
+      icon: "MessageSquare",
+      matches: [],
+      run: () => openChat?.(chat.chatId, chat.repoRoot),
+    }))
+    .filter((item) => !listed.has(item.id));
+  const text = query.trim().toLowerCase();
+  const named = ranked.some((item) => item.title.toLowerCase().includes(text));
+  return named ? [...ranked, ...extra] : [...extra, ...ranked];
 }
 
 // Groups results under headings. Groups appear in the order of their first

@@ -3,7 +3,16 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- Pictures only from this PC, whatever a chat says (app/pictures.js). -->
+    <meta http-equiv="Content-Security-Policy" content="img-src 'self' data: blob: file:" />
     <title>Cortex</title>
+    <script>
+      // The theme has to be set before the first paint: the styles are dark without it.
+      try {
+        const mode = localStorage.getItem("cortex.theme-mode") || "light";
+        document.documentElement.dataset.theme = mode === "system" ? (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light") : mode;
+      } catch { /* the app sets it a moment later */ }
+    </script>
     <script type="module" src="/src/main.jsx"></script>
   </head>
   <body>

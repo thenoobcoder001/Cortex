@@ -1,10 +1,10 @@
 import {
   ChevronDown,
-  FolderPlus,
   Info,
   MoreHorizontal,
   PanelLeftClose,
   PanelLeftOpen,
+  ShieldAlert,
   Settings as SettingsIcon,
   ShieldCheck,
   SquarePen,
@@ -14,7 +14,9 @@ import { EXTERNAL_EDITOR_OPTIONS } from "../app/constants.js";
 import { projectLabel } from "../app/utils.js";
 import EditorIcon from "./EditorIcon.jsx";
 
-// Top bar: sidebar toggle, chat switcher, project name, and the Terminal / Open in / Audit / Settings / New chat actions.
+// Top bar: sidebar toggle, chat switcher, project name, Terminal and Open in.
+// New chat, Audit and Settings are in the sidebar, and only here while it is
+// hidden, together with the chats that wait for an approval.
 // The provider and model are shown on the composer's model button, so they are not repeated here.
 export default function AppNavbar({
   snapshot,
@@ -31,7 +33,7 @@ export default function AppNavbar({
   setEditorMenuOpen,
   terminalPanelOpen,
   setCurrentScreen,
-  handlePickRepo,
+  needsYou,
   handleActivateChat,
   handleToggleTerminal,
   handleOpenInEditor,
@@ -43,9 +45,6 @@ export default function AppNavbar({
     <div className="app-navbar">
       <div className="app-navbar-brand">
         <span className="sidebar-brand">Cortex</span>
-        <button type="button" className="icon-button" onClick={handlePickRepo} title="Add project" aria-label="Add project">
-          <FolderPlus size={18} className="ui-icon" />
-        </button>
       </div>
       <div className="app-navbar-main">
         <div className="topbar-left">
@@ -61,6 +60,12 @@ export default function AppNavbar({
           >
             {sidebarCollapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}
           </button>
+          {sidebarCollapsed && needsYou.length > 0 && (
+            <button type="button" className="ghost-button navbar-needs" onClick={() => void handleActivateChat(needsYou[0].chatId, needsYou[0].repoRoot)} title={`Go to "${needsYou[0].title}", which waits for your approval`}>
+              <ShieldAlert size={16} className="ui-icon" aria-hidden="true" />
+              Needs you ({needsYou.length})
+            </button>
+          )}
           <select
             className="header-thread-select"
             title="Switch chat"
@@ -158,18 +163,22 @@ export default function AppNavbar({
                 </div>
               )}
             </div>
-            <button type="button" className="ghost-button" onClick={() => setCurrentScreen("audit")} title="Audit trail">
-              <ShieldCheck size={16} className="ui-icon" />
-              Audit
-            </button>
-            <button type="button" className="ghost-button" onClick={() => setCurrentScreen("settings")} title="Settings">
-              <SettingsIcon size={16} className="ui-icon" />
-              Settings
-            </button>
-            <button type="button" className="ghost-button" onClick={() => void handleNewChat()} title="New chat">
-              <SquarePen size={16} className="ui-icon" />
-              New chat
-            </button>
+            {sidebarCollapsed && (
+              <>
+                <button type="button" className="ghost-button" onClick={() => setCurrentScreen("audit")} title="Audit trail">
+                  <ShieldCheck size={16} className="ui-icon" />
+                  Audit
+                </button>
+                <button type="button" className="ghost-button" onClick={() => setCurrentScreen("settings")} title="Settings">
+                  <SettingsIcon size={16} className="ui-icon" />
+                  Settings
+                </button>
+                <button type="button" className="ghost-button" onClick={() => void handleNewChat()} title="New chat">
+                  <SquarePen size={16} className="ui-icon" />
+                  New chat
+                </button>
+              </>
+            )}
           </div>
           <div className="header-more-wrap" onClick={(event) => event.stopPropagation()}>
             <button

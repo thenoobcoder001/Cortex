@@ -66,6 +66,9 @@ export function createTerminalSync(term, { getViewSize, onGap } = {}) {
   return {
     run,
 
+    // How far this xterm is, so a poll can leave out output it already has.
+    have: () => `${epoch}:${written}`,
+
     // Full state from GET /api/terminal or the stream's first message.
     applySnapshot(snap) {
       const history = String(snap?.history || "");

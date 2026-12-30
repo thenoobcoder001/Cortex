@@ -1,8 +1,13 @@
-import { useLayoutEffect, useRef } from "react";
-import { ArrowUp, Square } from "lucide-react";
+import { useRef } from "react";
+import { ArrowUp, Mic, Phone, Square } from "lucide-react";
 import { PERMISSION_MODE_OPTIONS, PROMPT_PRESETS } from "../app/constants.js";
 import { providerCliCommand } from "../app/utils.js";
+import { isMacPlatform, shortcutText } from "../app/shortcuts.js";
 import ModelPicker from "./ModelPicker.jsx";
+
+// The speech engines take about 1.6 GB, so they load when the pointer rests on
+// the call button, not when it only passes over.
+const POINTER_REST_MS = 300;
 
 export default function ComposerPanel({
   activeModelParent,
@@ -19,26 +24,27 @@ export default function ComposerPanel({
   onPromptPresetChange,
   onSend,
   onStop,
+  onToggleDictation = null,
+  dictating = false,
+  onStartVoiceCall = null,
+  onReadyVoiceCall,
+  voiceCallActive = false,
   running = false,
   enterToSend = true,
   onToggleModelMenu,
   onPermissionModeChange,
-  sendingDisabled,
   selectedModelId,
   terminalPanelOpen,
   terminalViewMode,
   permissionMode,
   permissionModeInfo,
+  modelNote = "",
   promptPreset,
 }) {
   // The box starts one line tall and grows with the draft (CSS caps the height).
   const textareaRef = useRef(null);
-  useLayoutEffect(() => {
-    const node = textareaRef.current;
-    if (!node) return;
-    node.style.height = "auto";
-    node.style.height = `${node.scrollHeight}px`;
-  }, [draft]);
+  const restTimer = useRef(null);
+  const notes = [permissionModeInfo?.turnNote, permissionModeInfo?.note, modelNote].filter(Boolean).join(" ");
 
   return (
     <div
@@ -89,6 +95,7 @@ export default function ComposerPanel({
             onChange={(event) => void onPermissionModeChange(event.target.value)}
             title={[
               PERMISSION_MODE_OPTIONS.find((option) => option.value === (permissionMode || "full-access"))?.hint,
+              permissionModeInfo?.turnNote,
               permissionModeInfo?.note,
             ].filter(Boolean).join("\n")}
             aria-label="Chat permissions"
@@ -113,7 +120,33 @@ export default function ComposerPanel({
             selectedModelId={selectedModelId}
           />
         </div>
-        {running && onStop && !draft.trim() ? (
+        <div className="composer-actions">
+        {onToggleDictation && !voiceCallActive && (
+          <button
+            type="button"
+            className={`ghost-button composer-mic${dictating ? " is-on" : ""}`}
+            onClick={onToggleDictation}
+            aria-pressed={dictating}
+            title={`${dictating ? "Stop dictating" : "Dictate"} (${shortcutText("dictate", isMacPlatform())})`}
+            aria-label="Dictate"
+          >
+            <Mic size={16} className="ui-icon" aria-hidden="true" />
+          </button>
+        )}
+        {onStartVoiceCall && !voiceCallActive && (
+          <button
+            type="button"
+            className="ghost-button composer-call"
+            onClick={onStartVoiceCall}
+            onPointerEnter={() => { restTimer.current = setTimeout(onReadyVoiceCall, POINTER_REST_MS); }}
+            onPointerLeave={() => clearTimeout(restTimer.current)}
+            title={`Start a voice call (${shortcutText("voiceCall", isMacPlatform())})`}
+            aria-label="Start a voice call"
+          >
+            <Phone size={16} className="ui-icon" aria-hidden="true" />
+          </button>
+        )}
+        {running && onStop && !draft.trim() && !dictating ? (
           <button type="button" className="primary-button composer-send" onClick={onStop} title="Stop the running response">
             <Square size={14} className="ui-icon" fill="currentColor" />
             Stop
@@ -123,20 +156,21 @@ export default function ComposerPanel({
             type="button"
             className="primary-button composer-send"
             onClick={onSend}
-            disabled={sendingDisabled || (!draft.trim() && !(terminalViewMode === "live" && terminalPanelOpen))}
-            title={enterToSend ? "Send (Enter)" : "Send (Ctrl+Enter)"}
+            disabled={!draft.trim() && !dictating && !(terminalViewMode === "live" && terminalPanelOpen)}
+            title={`${running ? "Send to the agent while it works" : "Send"} (${enterToSend ? "Enter" : "Ctrl+Enter"})`}
           >
             <ArrowUp size={16} className="ui-icon" />
             {terminalViewMode === "live" && terminalPanelOpen ? "Run" : "Send"}
           </button>
         )}
+        </div>
       </div>
       </div>
-      {permissionModeInfo?.note ? (
-        <div className="permission-mode-note" role="note">{permissionModeInfo.note}</div>
+      {notes ? (
+        <div className="permission-mode-note" role="status">{notes}</div>
       ) : (permissionMode || "full-access") === "full-access" && permissionModeInfo?.asksForRiskyCommands ? (
         <div className="permission-mode-note" role="note">
-          Risky commands (recursive deletes, force pushes, downloads, leaving the project folder) still ask first.
+          Works in any folder and online. Deleting folders, force pushes, publishing and uploads still ask first.
         </div>
       ) : null}
     </div>
