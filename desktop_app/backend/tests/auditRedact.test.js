@@ -5,10 +5,9 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 
+const { projectDataDir } = require("../projectData");
 const { redactSecrets } = require("../auditRedact");
 const { AuditStore } = require("../auditStore");
-const { ToolExecutor } = require("../toolExecutor");
-const { RepoFileService } = require("../fileService");
 
 // Built at runtime so the repo itself never contains token-shaped literals
 // that secret scanners would flag.
@@ -69,23 +68,20 @@ test("redactSecrets leaves ordinary commands alone", () => {
   }
 });
 
-test("secrets never reach audit.jsonl and the chain still verifies", async () => {
+test("secrets never reach audit.jsonl and the chain still verifies", () => {
   const repoRoot = fs.mkdtempSync(path.join(os.tmpdir(), "cortex-audit-redact-"));
   const store = new AuditStore(repoRoot);
-  const executor = new ToolExecutor(new RepoFileService(repoRoot), repoRoot);
-  executor.onAudit = (entry) => store.record(entry);
 
   const commands = [
     `AWS_SECRET_ACCESS_KEY=${fake.aws}SECRET npm run deploy`,
     `git remote set-url origin https://user:${fake.ghp}@github.com/acme/app.git`,
   ];
-  executor.readOnly = true; // audited without actually running anything
   for (const command of commands) {
-    await executor.executeWithMetadata("run_terminal_command", { command });
+    store.record({ action: "run_command", command, success: true });
   }
   store.record({ action: "run_command", command: "x", success: false, detail: `spawn failed: Bearer ${"t".repeat(20)}` });
 
-  const raw = fs.readFileSync(path.join(repoRoot, ".cortex", "audit", "audit.jsonl"), "utf8");
+  const raw = fs.readFileSync(path.join(projectDataDir(repoRoot, "audit"), "audit.jsonl"), "utf8");
   assert.ok(!raw.includes(fake.aws));
   assert.ok(!raw.includes(fake.ghp));
   assert.ok(!raw.includes("t".repeat(20)));

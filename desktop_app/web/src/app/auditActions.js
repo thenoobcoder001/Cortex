@@ -13,14 +13,30 @@ export const AUDIT_ACTIONS = [
   { id: "rename", label: "Renamed", attempt: "Rename", filter: "Renames", icon: "Replace" },
   { id: "create_directory", label: "Created folder", attempt: "Create folder", filter: "Created folders", icon: "FolderPlus" },
   { id: "run_command", label: "Ran command", attempt: "Run command", filter: "Commands", icon: "SquareTerminal" },
+  { id: "command_requested", label: "Agent called a command", attempt: "Call a command", filter: "Commands called", icon: "SquareTerminal" },
+  { id: "run_cut_off", label: "Run cut off", attempt: "Run cut off", filter: "Runs cut off", icon: "TriangleAlert" },
   { id: "read", label: "Read file", attempt: "Read file", filter: "File reads (outside project)", icon: "FileSearch" },
+  { id: "mcp_tool", label: "Used an MCP tool", attempt: "Use an MCP tool", filter: "MCP tools", icon: "Plug" },
+  { id: "web", label: "Went online", attempt: "Go online", filter: "Web pages and searches", icon: "Globe" },
   { id: "audit_incomplete", label: "Audit incomplete", attempt: "Audit incomplete", filter: "Incomplete audits", icon: "TriangleAlert" },
+  { id: "audit_line_cut", label: "Audit line cut off", attempt: "Audit line cut off", filter: "Cut-off audit lines", icon: "TriangleAlert" },
+  { id: "audit_entries_missing", label: "Audit entries missing", attempt: "Audit entries missing", filter: "Missing audit entries", icon: "ShieldX" },
+  { id: "audit_gap_acknowledged", label: "Missing entries acknowledged", attempt: "Acknowledge missing entries", filter: "Acknowledged gaps", icon: "TriangleAlert" },
   { id: "approval_requested", label: "Asked for approval", attempt: "Ask for approval", filter: "Approval requests", icon: "ShieldQuestion" },
   { id: "approved", label: "Approved", attempt: "Approve", filter: "Approvals", icon: "ShieldCheck" },
   { id: "declined", label: "Declined", attempt: "Decline", filter: "Declines", icon: "ShieldOff" },
+  { id: "voice_message", label: "Spoken request", attempt: "Spoken request", filter: "Spoken requests", icon: "Mic" },
   { id: "permission_mode_changed", label: "Changed permission mode", attempt: "Change permission mode", filter: "Permission mode changes", icon: "SlidersHorizontal" },
+  { id: "project_added", label: "Added this project from a phone", attempt: "Add this project from a phone", filter: "Projects added from a phone", icon: "FolderPlus" },
+  { id: "agent_stopped", label: "Stopped an agent between requests", attempt: "Stop an agent between requests", filter: "Agents stopped between requests", icon: "Square" },
+  { id: "history_cleared", label: "Chats deleted", attempt: "Delete chats", filter: "Deleted chat history", icon: "FileX" },
+  { id: "chat_deleted", label: "Deleted chat", attempt: "Delete chat", filter: "Deleted chats", icon: "FileX" },
+  { id: "chat_restored", label: "Brought back chat", attempt: "Bring back chat", filter: "Chats brought back", icon: "Undo2" },
+  { id: "crash_cleanup_off", label: "No clean-up after a crash", attempt: "No clean-up after a crash", filter: "No clean-up after a crash", icon: "TriangleAlert" },
   { id: "revert", label: "Reverted turn changes", attempt: "Revert turn changes", filter: "Reverts", icon: "Undo2" },
   { id: "revert_refused", label: "Revert refused", attempt: "Revert refused", filter: "Refused reverts", icon: "Ban" },
+  { id: "revert_undone", label: "Undid a revert", attempt: "Undo a revert", filter: "Undone reverts", icon: "Undo2" },
+  { id: "undo_revert_refused", label: "Undoing a revert refused", attempt: "Undoing a revert refused", filter: "Refused undos of reverts", icon: "Ban" },
   { id: "hmac_replay", label: "Replayed request rejected", attempt: "Replayed request rejected", filter: "Replayed requests", icon: "ShieldX" },
 ];
 
@@ -33,7 +49,7 @@ export function auditActionInfo(actionId) {
 // "ok" | "blocked" | "failed" | "incomplete"
 export function auditEntryStatus(entry) {
   if (!entry || entry.success !== false) return "ok";
-  if (entry.action === "audit_incomplete") return "incomplete";
+  if (["audit_incomplete", "audit_line_cut", "audit_entries_missing"].includes(entry.action)) return "incomplete";
   const detail = String(entry.detail || "").trim().toLowerCase();
   if (detail.startsWith("blocked") || detail.startsWith("rejected") || entry.action === "hmac_replay") return "blocked";
   return "failed";
@@ -45,7 +61,12 @@ export const AUDIT_STATUS_BADGES = {
   incomplete: "Incomplete",
 };
 
+// Changes Cortex found after a turn that the agent's own edits don't account
+// for. Older versions wrote those down like the agent's edits.
+const FOUND = { create: "New file while the agent worked", edit: "File changed while the agent worked", delete: "File gone while the agent worked" };
+
 export function auditEntryLabel(entry) {
+  if (entry?.source === "cortex" && Object.hasOwn(FOUND, entry.action)) return FOUND[entry.action];
   const info = auditActionInfo(entry?.action);
   if (!info) {
     const raw = String(entry?.action || "").replaceAll("_", " ").trim();

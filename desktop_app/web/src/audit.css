@@ -16,6 +16,7 @@
 .audit-header-actions { gap: 12px; }
 .audit-chain { padding: 7px 10px; border: 1px solid; border-radius: 999px; font-size: 12px; font-weight: 700; }
 .audit-chain--ok { border-color: rgba(67, 160, 71, .35); color: #66bb6a; background: rgba(67, 160, 71, .1); }
+.audit-chain--known { border-color: var(--border); color: var(--text-muted); background: var(--surface-muted); }
 .audit-chain--broken { border-color: rgba(239, 83, 80, .35); color: #ef5350; background: rgba(239, 83, 80, .1); }
 
 .audit-toolbar { gap: 10px; padding: 10px; border-radius: var(--radius-lg); background: var(--surface-muted); }
@@ -67,6 +68,10 @@
 .audit-header p { max-width: 100%; }
 .audit-header-actions { flex: none; }
 .audit-chain, .audit-button { white-space: nowrap; }
+.audit-screen > .error-banner { margin-top: 14px; }
+.audit-problem { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.audit-problem button { flex: none; }
+.audit-chain-note { max-width: 1000px; margin: 12px auto; color: var(--text-muted); font-size: 12px; }
 .audit-toolbar { flex-wrap: wrap; }
 .audit-toolbar select { min-width: 0; }
 

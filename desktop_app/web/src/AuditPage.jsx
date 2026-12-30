@@ -1,15 +1,16 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  ArrowLeft, Ban, CircleAlert, Download, FilePen, FilePlus, FileSearch, FileUp, FileX, FolderPlus, History,
-  RefreshCw, Replace, Search, ShieldAlert, ShieldCheck, ShieldOff, ShieldQuestion, ShieldX, SlidersHorizontal, SquareTerminal, TriangleAlert, Undo2,
+  ArrowLeft, Ban, CircleAlert, Download, FilePen, FilePlus, FileSearch, FileUp, FileX, FolderPlus, Globe, History,
+  Mic, Plug, RefreshCw, Replace, Search, ShieldAlert, ShieldCheck, ShieldOff, ShieldQuestion, ShieldX, SlidersHorizontal, Square, SquareTerminal, TriangleAlert, Undo2,
 } from "lucide-react";
 import {
   AUDIT_ACTIONS, AUDIT_STATUS_BADGES, auditActionInfo, auditEntryLabel, auditEntryStatus, displayCommand, groupAuditByDay,
   matchesAuditSearch, middleTruncate,
 } from "./app/auditActions.js";
+import { postJson } from "./app/api.js";
 import "./audit.css";
 
-const ICONS = { Ban, FilePen, FilePlus, FileSearch, FileUp, FileX, FolderPlus, Replace, ShieldCheck, ShieldOff, ShieldQuestion, ShieldX, SlidersHorizontal, SquareTerminal, TriangleAlert, Undo2 };
+const ICONS = { Ban, FilePen, FilePlus, FileSearch, FileUp, FileX, FolderPlus, Globe, Mic, Plug, Replace, ShieldCheck, ShieldOff, ShieldQuestion, ShieldX, SlidersHorizontal, Square, SquareTerminal, TriangleAlert, Undo2 };
 const STATUS_ICONS = { blocked: Ban, failed: CircleAlert, incomplete: TriangleAlert };
 const PATH_MAX = 72;
 
@@ -102,6 +103,12 @@ function AuditEvent({ entry, focused }) {
   );
 }
 
+function chainLabel({ ok, brokenAtSeq, acknowledgedAt }) {
+  if (ok) return "Chain verified";
+  if (acknowledgedAt) return `Gap acknowledged on ${new Date(acknowledgedAt).toLocaleDateString(undefined, { dateStyle: "medium" })}`;
+  return brokenAtSeq == null ? "Trail incomplete" : `Chain broken at #${brokenAtSeq}`;
+}
+
 // `focusSeq`: an entry to scroll to and highlight (opened from a chat step).
 export default function AuditPage({ backendUrl, repoRoot, onBack, focusSeq = null }) {
   const [entries, setEntries] = useState([]);
@@ -154,6 +161,16 @@ export default function AuditPage({ backendUrl, repoRoot, onBack, focusSeq = nul
   );
   const dayGroups = useMemo(() => groupAuditByDay(visibleEntries), [visibleEntries]);
 
+  // Says so in the trail; the gap stays named here.
+  const acknowledge = async () => {
+    try {
+      await postJson(backendUrl, "/api/audit/acknowledge", { repoRoot, gaps: chain.gaps });
+      await loadEntries();
+    } catch (nextError) {
+      setError(String(nextError?.message || nextError));
+    }
+  };
+
   const exportJsonl = async () => {
     const params = new URLSearchParams({ repoRoot });
     const response = await fetch(`${backendUrl}/api/audit/export?${params}`);
@@ -181,9 +198,9 @@ export default function AuditPage({ backendUrl, repoRoot, onBack, focusSeq = nul
           <p title={repoRoot}>{repoRoot}</p>
         </div>
         <div className="audit-header-actions">
-          <span className={chain.ok ? "audit-chain audit-chain--ok" : "audit-chain audit-chain--broken"}>
+          <span className={`audit-chain audit-chain--${chain.ok ? "ok" : chain.acknowledgedAt ? "known" : "broken"}`}>
             {chain.ok ? <ShieldCheck size={14} aria-hidden="true" /> : <ShieldAlert size={14} aria-hidden="true" />}
-            {chain.ok ? "Chain verified" : `Chain broken at #${chain.brokenAtSeq ?? "?"}`}
+            {chainLabel(chain)}
           </span>
           <button type="button" className="secondary-button audit-button" onClick={() => void exportJsonl()} disabled={!entries.length && !action && !provider}>
             <Download size={15} aria-hidden="true" />
@@ -223,6 +240,17 @@ export default function AuditPage({ backendUrl, repoRoot, onBack, focusSeq = nul
       </section>
 
       {error && <div className="error-banner">{error}</div>}
+      {chain.problem && (chain.acknowledgedAt ? <p className="audit-chain-note">{chain.problem}</p> : (
+        <div className="error-banner audit-problem" role="alert">
+          <span>{chain.problem}</span>
+          {chain.gaps?.length > 0 && (
+            <button type="button" className="secondary-button" onClick={() => void acknowledge()} title="Writes to the trail that you know. The gap stays listed.">
+              I know about this
+            </button>
+          )}
+        </div>
+      ))}
+      {chain.note && <p className="audit-chain-note">{chain.note}</p>}
       <section className="audit-timeline" aria-live="polite">
         {loading && <div className="audit-empty">Loading audit events…</div>}
         {!loading && !visibleEntries.length && (

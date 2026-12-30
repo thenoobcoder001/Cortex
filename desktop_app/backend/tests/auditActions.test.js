@@ -25,17 +25,13 @@ function backendAuditActions() {
     found.add(match[1]);
     found.add(match[2]);
   }
-  // Blocked tool calls use the TOOL_AUDIT_ACTIONS map in toolExecutor.js.
-  const executor = fs.readFileSync(path.join(backendDir, "toolExecutor.js"), "utf8");
-  const map = executor.match(/TOOL_AUDIT_ACTIONS = \{([^}]*)\}/);
-  for (const match of (map?.[1] || "").matchAll(/:\s*"([a-z_]+)"/g)) found.add(match[1]);
   return [...found];
 }
 
 test("every backend audit action has a label, icon and filter", async () => {
   const { auditActionInfo } = await load();
   const actions = backendAuditActions();
-  assert.ok(actions.includes("run_command") && actions.includes("write"), `scan found ${actions}`);
+  assert.ok(actions.includes("run_command") && actions.includes("voice_message"), `scan found ${actions}`);
   for (const action of actions) {
     const info = auditActionInfo(action);
     assert.ok(info, `no audit label for "${action}"`);

@@ -3,6 +3,8 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
+const { getAppDataDir } = require("./platform");
+const { projectDataDir } = require("./projectData");
 const { AuditStore } = require("./auditStore");
 
 function tempRepo() {
@@ -32,7 +34,7 @@ test("verify() detects a tampered entry", () => {
 
   assert.equal(store.verify().ok, true);
 
-  const logPath = path.join(repoRoot, ".cortex", "audit", "audit.jsonl");
+  const logPath = path.join(projectDataDir(repoRoot, "audit"), "audit.jsonl");
   const lines = fs.readFileSync(logPath, "utf8").trim().split("\n");
   const tampered = JSON.parse(lines[0]);
   tampered.path = "b.txt"; // mutate without recomputing hash
@@ -87,9 +89,8 @@ test("rotation archives an oversized log and the chain still verifies", () => {
   const store = new AuditStore(repoRoot);
   store.record({ action: "create", path: "a.txt" });
 
-  // Force rotation on next record by shrinking MAX_BYTES via a huge existing file.
-  const logPath = path.join(repoRoot, ".cortex", "audit", "audit.jsonl");
-  fs.appendFileSync(logPath, "x".repeat(11 * 1024 * 1024));
+  const logPath = path.join(projectDataDir(repoRoot, "audit"), "audit.jsonl");
+  store.record({ action: "run_command", command: "word ".repeat(2.2 * 1024 * 1024) });
 
   store.record({ action: "edit", path: "a.txt" });
 
@@ -99,7 +100,7 @@ test("rotation archives an oversized log and the chain still verifies", () => {
 });
 
 function auditFiles(repoRoot) {
-  return fs.readdirSync(path.join(repoRoot, ".cortex", "audit")).filter((name) => name.startsWith("audit.jsonl")).sort();
+  return fs.readdirSync(projectDataDir(repoRoot, "audit")).filter((name) => name.startsWith("audit.jsonl")).sort();
 }
 
 test("repeated rotations keep every archive and one continuous chain", () => {
@@ -142,7 +143,7 @@ test("verify() catches tampering inside an archive and a deleted archive", () =>
   for (let index = 0; index < 40; index += 1) store.record({ action: "edit", path: `f${index}.txt` });
   assert.equal(store.verify().ok, true);
 
-  const dir = path.join(repoRoot, ".cortex", "audit");
+  const dir = projectDataDir(repoRoot, "audit");
   const archive = path.join(dir, "audit.jsonl.2");
   const original = fs.readFileSync(archive, "utf8");
   const lines = original.trim().split("\n");
@@ -168,7 +169,7 @@ test("verify() catches tampering inside an archive and a deleted archive", () =>
 
 test("logs rotated by older versions (chain restarted at genesis) still verify", () => {
   const repoRoot = tempRepo();
-  const dir = path.join(repoRoot, ".cortex", "audit");
+  const dir = projectDataDir(repoRoot, "audit");
   const legacy = new AuditStore(repoRoot);
   legacy.record({ action: "create", path: "old.txt" });
   legacy.record({ action: "edit", path: "old.txt" });
@@ -197,7 +198,7 @@ async function runWriters(repoRoot, writers, perWriter, options = {}) {
     }
   `;
   await Promise.all(Array.from({ length: writers }, (_, index) => new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, ["-e", script, String(index)], { stdio: "inherit" });
+    const child = spawn(process.execPath, ["-e", script, String(index)], { stdio: "inherit", env: { ...process.env, CORTEX_TEST_APP_DATA: getAppDataDir() } });
     child.on("error", reject);
     child.on("exit", (code) => (code === 0 ? resolve() : reject(new Error(`writer exited ${code}`))));
   })));
@@ -225,7 +226,7 @@ test("separate processes appending to one log keep a single valid chain", async 
   assert.equal(entries.length, writers * perWriter);
   assert.deepEqual(entries.map((e) => e.seq), entries.map((_, index) => index));
   assert.deepEqual(store.verify(), { ok: true, brokenAtSeq: null, segments: 1, entries: writers * perWriter });
-  assert.equal(fs.existsSync(path.join(repoRoot, ".cortex", "audit", "audit.jsonl.lock")), false);
+  assert.equal(fs.existsSync(path.join(projectDataDir(repoRoot, "audit"), "audit.jsonl.lock")), false);
 });
 
 test("a second store instance continues the chain another instance wrote", () => {
@@ -245,7 +246,7 @@ test("a lock left by a crashed writer is recovered", () => {
   const repoRoot = tempRepo();
   const store = new AuditStore(repoRoot);
   store.record({ action: "create", path: "a.txt" });
-  const lockPath = path.join(repoRoot, ".cortex", "audit", "audit.jsonl.lock");
+  const lockPath = path.join(projectDataDir(repoRoot, "audit"), "audit.jsonl.lock");
 
   // Owner on this host whose pid is gone.
   fs.writeFileSync(lockPath, JSON.stringify({ token: "dead", host: os.hostname(), pid: 2 ** 30, ts: Date.now() }));
@@ -265,8 +266,8 @@ test("a lock left by a crashed writer is recovered", () => {
 test("a fresh lock held by another machine is waited on, then broken once stale", () => {
   const repoRoot = tempRepo();
   const store = new AuditStore(repoRoot, { lockStaleMs: 300 });
-  fs.mkdirSync(path.join(repoRoot, ".cortex", "audit"), { recursive: true });
-  const lockPath = path.join(repoRoot, ".cortex", "audit", "audit.jsonl.lock");
+  fs.mkdirSync(projectDataDir(repoRoot, "audit"), { recursive: true });
+  const lockPath = path.join(projectDataDir(repoRoot, "audit"), "audit.jsonl.lock");
   fs.writeFileSync(lockPath, JSON.stringify({ token: "remote", host: "other-host", pid: 1234, ts: Date.now() }));
 
   const started = Date.now();
