@@ -1,8 +1,11 @@
 // Shapes a provider's model list for the model picker. Plain JS (no JSX) so
 // the backend test runner can import it.
 
+export const EFFORT_ORDER = ["Minimal", "Low", "Medium", "High", "Extra High", "Max", "Ultra"];
+
 // Models arrive one per effort level: "GPT-6-Luna · Low", "GPT-6-Luna · Medium".
-// The picker shows one row per model with its effort levels beside it:
+// The picker shows one row per model with its effort levels beside it, lowest
+// first (agents list them in different orders):
 //   [{ key, name, options: [{ id, effort }] }]
 // A model with no effort levels is a row with a single option and effort "".
 export function modelRows(models) {
@@ -19,6 +22,9 @@ export function modelRows(models) {
       rows.push(row);
     }
     row.options.push({ id: model.id, effort: effortParts.join("·").trim() });
+  }
+  for (const row of rows) {
+    row.options.sort((a, b) => EFFORT_ORDER.indexOf(a.effort) - EFFORT_ORDER.indexOf(b.effort));
   }
   return rows;
 }

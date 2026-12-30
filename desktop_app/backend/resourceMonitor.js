@@ -1,9 +1,12 @@
 const os = require("node:os");
-const { spawnSync } = require("node:child_process");
+const childProcess = require("node:child_process");
 const platform = require("./platform");
 
 const PROCESS_TABLE_TTL_MS = 2000;
-let cachedProcessTable = { at: 0, rows: [] };
+const PROCESS_TABLE_MAX_AGE_MS = 30_000;
+// Only the last finished reading is ever used, so nobody waits for a new one.
+let processTable = { at: 0, rows: [] };
+let reading = null;
 
 function toNumber(value, fallback = 0) {
   const parsed = Number(value);
@@ -26,34 +29,28 @@ function normalizeProcessRows(rows) {
     .filter((row) => row.pid > 0);
 }
 
-function windowsProcessRows() {
+function run(file, args, maxBuffer) {
+  return new Promise((resolve, reject) => {
+    childProcess.execFile(file, args, { encoding: "utf8", windowsHide: true, maxBuffer, timeout: 15000 }, (error, stdout) => {
+      if (error) reject(error);
+      else resolve(String(stdout || ""));
+    });
+  });
+}
+
+async function windowsProcessRows() {
   const script = [
-    "Get-CimInstance Win32_Process",
+    "Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId,WorkingSetSize,Name",
     "| Select-Object ProcessId,ParentProcessId,WorkingSetSize,Name",
     "| ConvertTo-Json -Compress",
   ].join(" ");
-  const result = spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], {
-    encoding: "utf8",
-    windowsHide: true,
-    maxBuffer: 16 * 1024 * 1024,
-  });
-  if (result.status !== 0 || !String(result.stdout || "").trim()) {
-    return [];
-  }
-  const parsed = JSON.parse(result.stdout);
-  const rows = Array.isArray(parsed) ? parsed : [parsed];
-  return normalizeProcessRows(rows);
+  const parsed = JSON.parse(await run("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], 16 * 1024 * 1024));
+  return normalizeProcessRows(Array.isArray(parsed) ? parsed : [parsed]);
 }
 
-function unixProcessRows() {
-  const result = spawnSync("ps", ["-eo", "pid=,ppid=,rss=,comm="], {
-    encoding: "utf8",
-    maxBuffer: 8 * 1024 * 1024,
-  });
-  if (result.status !== 0) {
-    return [];
-  }
-  const rows = String(result.stdout || "")
+async function unixProcessRows() {
+  const stdout = await run("ps", ["-eo", "pid=,ppid=,rss=,comm="], 8 * 1024 * 1024);
+  const rows = stdout
     .split(/\r?\n/)
     .map((line) => {
       const match = line.trim().match(/^(\d+)\s+(\d+)\s+(\d+)\s+(.+)$/);
@@ -69,20 +66,15 @@ function unixProcessRows() {
   return normalizeProcessRows(rows);
 }
 
-function processRows() {
-  const now = Date.now();
-  if (now - cachedProcessTable.at < PROCESS_TABLE_TTL_MS) {
-    return cachedProcessTable.rows;
-  }
-  try {
-    cachedProcessTable = {
-      at: now,
-      rows: platform.isWin ? windowsProcessRows() : unixProcessRows(),
-    };
-  } catch {
-    cachedProcessTable = { at: now, rows: [] };
-  }
-  return cachedProcessTable.rows;
+// Starts a new reading of the process table when the last one is old. On
+// Windows that is a PowerShell start (about half a second of processor time),
+// so it is only done when `memory` is asked for, and never waited on.
+function refreshProcessTable() {
+  if (reading || Date.now() - processTable.at < PROCESS_TABLE_TTL_MS) return reading;
+  reading = (platform.isWin ? windowsProcessRows() : unixProcessRows())
+    .then((rows) => { processTable = { at: Date.now(), rows }; }, () => { processTable = { at: Date.now(), rows: [] }; })
+    .finally(() => { reading = null; });
+  return reading;
 }
 
 function summarizeProcessTrees(rootPids, rows) {
@@ -125,13 +117,16 @@ function pressureLevel(memoryPercent, activeAgents) {
   return "ok";
 }
 
-function buildResourceSnapshot(requestRegistry) {
+// `memory: true` also asks for the agents' own memory; the figures are those of
+// the last finished reading, so the first answer has none yet.
+function buildResourceSnapshot(requestRegistry, { memory = false } = {}) {
   const totalMemoryBytes = os.totalmem();
   const freeMemoryBytes = os.freemem();
   const usedMemoryBytes = Math.max(0, totalMemoryBytes - freeMemoryBytes);
   const memoryPercent = percent(usedMemoryBytes, totalMemoryBytes);
   const activeRuns = typeof requestRegistry?.entries === "function" ? requestRegistry.entries() : [];
-  const rows = activeRuns.length ? processRows() : [];
+  if (memory && activeRuns.length) void refreshProcessTable();
+  const rows = activeRuns.length && Date.now() - processTable.at < PROCESS_TABLE_MAX_AGE_MS ? processTable.rows : [];
   const appMemory = process.memoryUsage();
 
   const agents = activeRuns.map((run) => {
@@ -188,4 +183,5 @@ function buildResourceSnapshot(requestRegistry) {
 
 module.exports = {
   buildResourceSnapshot,
+  refreshProcessTable,
 };

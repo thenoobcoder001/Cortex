@@ -5,6 +5,14 @@ const http = require("node:http");
 const os = require("node:os");
 const path = require("node:path");
 const { AgyCliProvider, AgyStreamParser, parseAgyModels } = require("../providers");
+
+test("stream parser: a step number used again is another tool call, a repeat is not", () => {
+  const seen = [];
+  const parser = new AgyStreamParser({ onToolCall: ({ args }) => seen.push(`call ${args.CommandLine}`), onToolResult: () => seen.push("done") });
+  const step = (state, command) => parser.push({ event: "step_update", step_update: { step_index: 2, state, step_type: "tool", tool_name: "run_command", tool_info: { parameters: { CommandLine: command } } } });
+  for (const [state, command] of [["ACTIVE", "one"], ["DONE", "one"], ["DONE", "one"], ["ACTIVE", "two"], ["DONE", "two"], ["DONE", "three"]]) step(state, command);
+  assert.deepEqual(seen, ["call one", "done", "call two", "done", "call three", "done"]);
+});
 const { agyToolSummary, writeAgyHookWorkspace } = require("../approvalBridge");
 const agyHook = require("../agyApprovalHook");
 const { DesktopSessionService } = require("../sessionService");
@@ -53,6 +61,14 @@ test("stream parser: tool steps become tool_call / tool_result", () => {
   assert.deepEqual(seen.results.map((result) => [result.name, result.ok]), [["write_file", true], ["read_file", true]]);
   assert.equal(seen.results[1].result, "1 lines, 6 bytes");
   assert.match(parser.finalText(), /^The content of \[a\.txt\]/);
+});
+
+test("stream parser: what the first of two answers was denied is not lost", () => {
+  const { parser } = parse("headless-denied-command.jsonl");
+  const denied = parser.deniedActions();
+  assert.ok(denied.length);
+  parser.push({ event: "result", result: { status: "SUCCESS", response: "ok" } });
+  assert.deepEqual(parser.deniedActions(), denied);
 });
 
 test("stream parser: a resumed turn keeps the conversation id", () => {
@@ -311,10 +327,6 @@ class IdleCli {
   setApiKey() {}
 }
 
-function idleApi() {
-  return { available: true, connected: false, apiKey: "", setApiKey() {} };
-}
-
 async function supervisedTurn(decision) {
   const repo = makeRepo();
   const target = path.join(repo, "hello.txt");
@@ -326,8 +338,6 @@ async function supervisedTurn(decision) {
     codexProvider: new IdleCli(),
     claudeProvider: new IdleCli(),
     hermesProvider: new IdleCli(),
-    groqProvider: idleApi(),
-    geminiProvider: idleApi(),
   });
   const backend = await startBackendServer({ host: "127.0.0.1", port: 0, service });
   try {
@@ -365,7 +375,7 @@ test("supervised agy turn: the hook asks Cortex, approval writes the file and it
   const settings = JSON.parse(turnCall.args[turnCall.args.indexOf("--settings") + 1]);
   assert.deepEqual(settings.permissions.allow, ["command(*)"]);
   // The per-turn hook folder is gone and never counted as a change.
-  assert.deepEqual(fs.readdirSync(path.join(repo, ".cortex", "agy-approvals")), []);
+  assert.equal(fs.existsSync(path.join(repo, ".cortex")), false);
   assert.ok(!audit.some((entry) => String(entry.path || "").includes("agy-approvals")));
 });
 
@@ -375,4 +385,14 @@ test("supervised agy turn: a declined approval blocks the write", async () => {
   assert.match(seen.at(-1).assistantMessage, /could not write/);
   assert.ok(audit.some((entry) => entry.action === "declined"));
   assert.ok(seen.some((event) => event.type === "tool_result" && event.ok === false));
+});
+
+test("answers to several messages open together, for reading aloud", () => {
+  const { AgyStreamParser } = require("../providers");
+  const parser = new AgyStreamParser();
+  const answer = (response) => parser.push({ event: "result", result: { status: "SUCCESS", response } });
+  answer("It uses React 18.\n\nFrom package.json.");
+  assert.equal(parser.joinedAnswer(), "", "one answer is left alone");
+  answer("It uses Vite 6.\n");
+  assert.equal(parser.joinedAnswer(), "It uses React 18. It uses Vite 6.\n\nFrom package.json.");
 });

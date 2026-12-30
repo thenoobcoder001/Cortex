@@ -6,14 +6,11 @@ const {
   CODEX_MODELS,
   AGY_MODELS,
   HERMES_MODELS,
-  GEMINI_DEFAULT_MODEL,
-  GROQ_MODELS,
   resolveModelId,
 } = require("./constants");
 
 // Providers in the order a new user should land on them: Claude, Codex,
-// Antigravity, Hermes, then the API providers. CLI providers count when their
-// binary is installed; API providers only when a key is set.
+// Antigravity, Hermes. Each counts when its binary is installed.
 // Each check is a function so later providers aren't probed (a `where`/`which`
 // spawn each) once an earlier one matches.
 const PREFERENCE = [
@@ -21,13 +18,11 @@ const PREFERENCE = [
   [(s) => s.codexProvider?.available, (s) => s.defaultCodexModelId?.() || CODEX_MODELS[0][0]],
   [(s) => s.agyProvider?.available, () => AGY_MODELS[0][0]],
   [(s) => s.hermesProvider?.available, () => HERMES_MODELS[0][0]],
-  [(s) => s.geminiProvider?.connected, () => GEMINI_DEFAULT_MODEL],
-  [(s) => s.groqProvider?.connected, () => GROQ_MODELS[0][0]],
 ];
 
 /**
- * Model to use when the user hasn't picked one: the first installed (or
- * keyed) provider in PREFERENCE order. Falls back to DEFAULT_MODEL when
+ * Model to use when the user hasn't picked one: the first installed
+ * provider in PREFERENCE order. Falls back to DEFAULT_MODEL when
  * nothing is set up, so the UI still has something to show.
  */
 function firstInstalledModel(service) {

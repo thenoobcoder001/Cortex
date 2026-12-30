@@ -1,11 +1,19 @@
 const { spawn, spawnSync } = require("node:child_process");
+const crypto = require("node:crypto");
+const fs = require("node:fs");
 const path = require("node:path");
 const readline = require("node:readline");
 const { buildCleanEnv } = require("./androidEnv");
+const { CLAUDE_EFFORTS } = require("./constants");
 const platform = require("./platform");
-const { codexPolicy, claudePermissionArgs, agyPermissionConfig, agyFallbackNote, normalizePermissionMode } = require("./permissionModes");
-const { writeClaudeMcpConfig, writeAgyHookWorkspace } = require("./approvalBridge");
+const { spawnAgent } = require("./agentJob");
+const { CLAUDE_APPROVAL_SERVER_TOOL, codexPolicy, claudePermissionArgs, agyPermissionConfig, agyFallbackNote, normalizePermissionMode } = require("./permissionModes");
+const { claudeToolSummary, writeAgyHookWorkspace, writeClaudeMcpConfig } = require("./approvalBridge");
+const { ClaudeGate, editableFile, projectAnswersQuestions } = require("./claudeGate");
+const { ClaudeLive, stamp } = require("./claudeLive");
+const { claudeTurnSettings } = require("./claudeSettings");
 const { claudeRiskyAskSettings, claudeShellAskSettings } = require("./riskyCommands");
+const { agyTargets, claudeTargets, codexTargets } = require("./toolTargets");
 const { codexItemResult, describeAgyTool, describeClaudeTool, describeCodexItem } = require("./activity");
 
 // Strip ANSI escape sequences from PTY output
@@ -14,14 +22,61 @@ function stripAnsi(str) {
   return str.replace(/\x1b\][^\x07]*(?:\x07|\x1b\\)/g, "").replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, "").replace(/\x1b[()][A-Z0-9]/g, "").replace(/\x1b[=>]/g, "").replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, "");
 }
 
+// The input of a CLI that reads one JSON message per line. It stays open while
+// the agent works, so the user can add to the request. After the first result
+// it is closed: the CLI answers whatever it was already given, then exits.
+function openCliInput(child, toLine) {
+  let open = true;
+  // The CLI can exit before it has read the prompt; see writeAppServerMessage.
+  child.stdin.on("error", () => { open = false; });
+  const send = (text) => {
+    if (!open || child.stdin.destroyed || child.exitCode !== null) return false;
+    child.stdin.write(`${JSON.stringify(toLine(text))}\n`);
+    return true;
+  };
+  return { send, close: () => { open = false; child.stdin.end(); } };
+}
+
 const CLI_ABORT_SETTLE_MS = 6000;
 const CLI_TURN_TIMEOUT_MS = 15 * 60 * 1000;
 
+// Names in each PATH folder, kept for a moment: finding every CLI asks for
+// about a dozen names in the same folders.
+const FOLDER_NAMES_TTL_MS = 2000;
+const folderNames = new Map(); // folder -> { at, names }
+
+function namesIn(folder) {
+  const known = folderNames.get(folder);
+  if (known && Date.now() - known.at < FOLDER_NAMES_TTL_MS) return known.names;
+  let names = new Map();
+  try {
+    const files = fs.readdirSync(folder, { withFileTypes: true }).filter((entry) => !entry.isDirectory());
+    names = new Map(files.map((entry) => [entry.name.toLowerCase(), entry.name]));
+  } catch { /* PATH often lists folders that are gone */ }
+  folderNames.set(folder, { at: Date.now(), names });
+  return names;
+}
+
+// What where.exe does, without starting a process for each name, and only in
+// PATH: where.exe also looks in the current folder, first.
+function findOnWindowsPath(command, env) {
+  const extensions = ["", ...String(env.PATHEXT || ".COM;.EXE;.BAT;.CMD").toLowerCase().split(";").filter(Boolean)];
+  for (const entry of String(env.PATH || env.Path || "").split(";")) {
+    const folder = entry.trim().replace(/^"|"$/g, "");
+    if (!path.isAbsolute(folder)) continue;
+    const names = namesIn(folder);
+    for (const extension of extensions) {
+      const name = names.get(command.toLowerCase() + extension);
+      if (name) return path.join(folder, name);
+    }
+  }
+  return null;
+}
+
 function which(command) {
-  // where.exe is a real executable, so no shell is needed (and `shell: true`
-  // with an args array triggers DEP0190 on Node 24).
-  const checker = platform.isWin ? "where.exe" : "which";
-  const result = spawnSync(checker, [command], { encoding: "utf8", windowsHide: true, env: buildCleanEnv() });
+  const env = buildCleanEnv();
+  if (platform.isWin) return findOnWindowsPath(command, env);
+  const result = spawnSync("which", [command], { encoding: "utf8", env });
   if (result.status !== 0) {
     return null;
   }
@@ -42,7 +97,7 @@ function spawnCommand(command, args, options = {}) {
   // .exe files are spawned directly; .cmd shims and bare names go through
   // cmd.exe with every argument escaped (see platform.windowsSpawnSpec).
   const spec = platform.windowsSpawnSpec(command, args);
-  return spawn(spec.file, spec.args, {
+  return spawnAgent(spec.file, spec.args, {
     ...effectiveOptions,
     ...spec.options,
     shell: false,
@@ -117,12 +172,12 @@ function codexErrorText(error) {
 
 // Asks the user through Cortex; with no handler (e.g. a connection test) the
 // answer is always "decline", never a silent approve.
-async function askOrDecline(askApproval, summary) {
+async function askOrDecline(askApproval, summary, options) {
   if (typeof askApproval !== "function") {
     return { decision: "decline", by: "no approval handler" };
   }
   try {
-    return await askApproval(summary);
+    return await askApproval(summary, options);
   } catch {
     return { decision: "decline", by: "approval error" };
   }
@@ -169,6 +224,78 @@ class CodexAgentText {
   }
 }
 
+// Claude's reply while it is being written. The CLI sends each text block in
+// pieces ("stream_event") and then once more whole ("assistant"). What is
+// saved (`text`) is built from the whole messages only, so it is the same with
+// or without the pieces; `shown` is what has gone out live.
+class ClaudeReplyText {
+  // onText(added): more of the reply. onReplace(all): what went out was wrong
+  // (the CLI dropped a half-written message and started it again).
+  constructor({ onText = null, onReplace = null } = {}) {
+    this.onText = onText;
+    this.onReplace = onReplace;
+    this.text = "";
+    this.shown = "";
+    this.block = null; // the text block being written, as far as it has come
+  }
+
+  // A "stream_event". Thinking, tool input and sub-agents are not the reply.
+  piece(event) {
+    if (event.parent_tool_use_id) return;
+    const part = event.event || {};
+    if (part.type === "message_start") {
+      this.block = null;
+      // The last message broke off and will not be completed.
+      if (!this.text.startsWith(this.shown)) this._replace();
+    } else if (part.type === "content_block_start") {
+      this.block = part.content_block?.type === "text" ? "" : null;
+      this._grow(part.content_block?.text);
+    } else if (part.type === "content_block_delta" && part.delta?.type === "text_delta") {
+      this._grow(part.delta.text);
+    }
+  }
+
+  _grow(added) {
+    if (this.block === null || !added) return;
+    const started = this.block.trim() !== "";
+    this.block += added;
+    if (started) this._show(String(added));
+    else if (this.block.trim()) this._show(`${this.shown ? "\n\n" : ""}${this.block}`);
+  }
+
+  // A whole message. `show` false: keep it for now, it may be an error.
+  whole(content, { paragraph = true, show = true } = {}) {
+    if (!content) return;
+    this.text += `${this.text && paragraph ? "\n\n" : ""}${content}`;
+    this.block = null;
+    if (show) this.finish();
+  }
+
+  // Sends whatever has not gone out yet.
+  finish() {
+    if (this.text.startsWith(this.shown)) this._show(this.text.slice(this.shown.length));
+    // Longer than the whole messages: the next block is already under way.
+    else if (!this.shown.startsWith(this.text)) this._replace();
+  }
+
+  // The reply so far, with a block that was cut off by Stop.
+  get partial() {
+    const cut = this.block?.trim() ? this.block : "";
+    return cut ? `${this.text}${this.text ? "\n\n" : ""}${cut}` : this.text;
+  }
+
+  _show(added) {
+    if (!added) return;
+    this.shown += added;
+    this.onText?.(added);
+  }
+
+  _replace() {
+    this.shown = this.text;
+    this.onReplace?.(this.text);
+  }
+}
+
 function codexFileChangeSummary(changes) {
   const list = Array.isArray(changes) ? changes : [];
   return {
@@ -188,16 +315,6 @@ class InterruptError extends Error {
 
 function isInterruptError(error) {
   return error instanceof InterruptError || String(error?.name || "") === "InterruptError" || String(error?.code || "") === "INTERRUPTED";
-}
-
-function toInterruptError(error, partialText = "") {
-  if (isInterruptError(error)) {
-    return error;
-  }
-  if (String(error?.name || "") === "AbortError") {
-    return new InterruptError("Request interrupted.", partialText);
-  }
-  return error;
 }
 
 function isApiLimitError(error) {
@@ -229,7 +346,6 @@ function providerDisplayName(model) {
   if (value.startsWith("claude:")) return "Claude";
   if (value.startsWith("hermes:")) return "Hermes";
   if (value.startsWith("agy:")) return "Antigravity";
-  if (value.startsWith("gemini")) return "Gemini";
   return "API";
 }
 
@@ -250,6 +366,7 @@ function toUserFacingProviderError(error, { model = "" } = {}) {
 class CodexProvider {
   constructor(repoRoot, apiKey = "") {
     this.repoRoot = path.resolve(repoRoot);
+    this.takesMessagesWhileWorking = true;
     this.apiKey = String(apiKey || "").trim();
     this.sessionId = "";
     this.sessionMode = "fresh";
@@ -375,17 +492,12 @@ class CodexProvider {
   // never hangs waiting for us.
   changesInsideRepo(changes) {
     const list = Array.isArray(changes) ? changes : [];
-    return list.length > 0 && list.every((change) => {
-      const target = path.resolve(this.repoRoot, String(change?.path || ""));
-      const moved = change?.kind?.move_path ? path.resolve(this.repoRoot, String(change.kind.move_path)) : null;
-      return [target, moved].filter(Boolean).every((candidate) => {
-        const relative = path.relative(this.repoRoot, candidate);
-        return relative && !relative.startsWith("..") && !path.isAbsolute(relative);
-      });
-    });
+    return list.length > 0 && list.every((change) => [change?.path, ...(change?.kind?.move_path ? [change.kind.move_path] : [])]
+      .every((file) => editableFile(String(file || ""), { repoRoot: this.repoRoot })));
   }
 
-  async answerServerRequest(child, message, { askApproval, items, permissionMode = "full-access" }) {
+  // `modeNow()`: a mode picked while the agent works, when that is stricter.
+  async answerServerRequest(child, message, { askApproval, items, permissionMode = "full-access", modeNow = () => permissionMode }) {
     const params = message.params || {};
     const send = (payload) => {
       try {
@@ -414,7 +526,7 @@ class CodexProvider {
         // Codex's "untrusted" policy asks for every patch. In Auto-accept
         // edits, Cortex answers patches inside the repo itself (still
         // audited) and only asks the user about commands and outside paths.
-        const autoApprove = permissionMode === "auto-accept-edits" && !params.grantRoot && this.changesInsideRepo(item.changes)
+        const autoApprove = modeNow() === "auto-accept-edits" && !params.grantRoot && this.changesInsideRepo(item.changes)
           ? "auto-accept edits mode"
           : false;
         const answer = await askOrDecline(askApproval, {
@@ -465,7 +577,7 @@ class CodexProvider {
     }
   }
 
-  async chatCompletionAppServerStream(messages, model, { onOutput = null, onEvent = null, signal = null, onProcessStart = null, permissionMode = "full-access", askApproval = null, carriedContext = false } = {}) {
+  async chatCompletionAppServerStream(messages, model, { onOutput = null, onEvent = null, signal = null, onProcessStart = null, permissionMode = "full-access", modeNow = undefined, askApproval = null, carriedContext = false, onSteerReady = null } = {}) {
     if (signal?.aborted) {
       throw new InterruptError("Request interrupted.");
     }
@@ -494,16 +606,28 @@ class CodexProvider {
     const items = new Map();
     // Steps already reported to the activity log, by item id.
     const reportedSteps = new Set();
+    const endedSteps = new Map(); // item id -> the item, to tell a repeat from an id used again
     const reportStep = (item) => {
       const id = String(item?.id || "");
       if (!id || reportedSteps.has(id)) return reportedSteps.has(id);
       const step = describeCodexItem(item, this.repoRoot);
       if (!step) return false;
       reportedSteps.add(id);
-      onEvent?.("tool_call", { id, ...step });
+      onEvent?.("tool_call", { id, ...step, targets: codexTargets(item, { repoRoot: this.repoRoot }) });
       return true;
     };
     const policy = codexPolicy(permissionMode);
+    const reasoningEffort = this.cliReasoningEffort(model);
+    const turnSettings = {
+      model: this.cliModelName(model),
+      approvalPolicy: policy.approvalPolicy,
+      ...(reasoningEffort ? { reasoningEffort } : {}),
+    };
+
+    // Messages given to the running turn that Codex hasn't read yet.
+    const unread = new Map();
+    const userInput = (text) => [{ type: "text", text, text_elements: [] }];
+    let finished = false;
 
     const sendRequest = (method, params, timeoutMs = 20000) =>
       new Promise((resolve, reject) => {
@@ -536,7 +660,7 @@ class CodexProvider {
 
         // Server -> client request (has both an id and a method).
         if (message.id !== undefined && message.method) {
-          void this.answerServerRequest(child, message, { askApproval, items, permissionMode: normalizePermissionMode(permissionMode) });
+          void this.answerServerRequest(child, message, { askApproval, items, permissionMode: normalizePermissionMode(permissionMode), modeNow });
           return;
         }
 
@@ -563,6 +687,10 @@ class CodexProvider {
           currentTurnId = String(message.params?.turn?.id || currentTurnId || "");
           return;
         }
+        if (message.params?.item?.type === "userMessage") {
+          unread.delete(String(message.params.item.clientId || message.params.item.clientUserMessageId || ""));
+          return;
+        }
         if (message.method === "item/started" || message.method === "item/updated") {
           const item = message.params?.item;
           if (item?.id && (item.type === "commandExecution" || item.type === "fileChange")) {
@@ -575,8 +703,12 @@ class CodexProvider {
           // A step finished: report it (and its start, if item/started was
           // missed) so the activity log and the audit see it.
           const item = message.params?.item;
+          const said = JSON.stringify(item || null);
+          if (!reportedSteps.has(String(item?.id)) && endedSteps.get(String(item?.id)) === said) return;
           if (reportStep(item)) {
-            onEvent?.("tool_result", { id: String(item.id), ...codexItemResult(item) });
+            reportedSteps.delete(String(item.id));
+            endedSteps.set(String(item.id), said);
+            onEvent?.("tool_result", { id: String(item.id), ...codexItemResult(item), targets: codexTargets(item, { repoRoot: this.repoRoot }) });
           }
           return;
         }
@@ -607,6 +739,14 @@ class CodexProvider {
             reject(new Error(detail ? `Codex: ${detail}` : `Codex turn failed with status: ${status}`));
             return;
           }
+          if (unread.size) {
+            // It ended just as the user added something: carry on with that.
+            const text = [...unread.values()].join("\n\n");
+            unread.clear();
+            sendRequest("turn/start", { threadId, input: userInput(text), ...turnSettings }).catch(reject);
+            return;
+          }
+          finished = true;
           resolve({
             threadId,
             turnId: currentTurnId || String(message.params?.turn?.id || ""),
@@ -649,7 +789,6 @@ class CodexProvider {
       await sendRequest("initialize", buildCodexInitializeParams());
       this.writeAppServerMessage(child, { method: "initialized" });
 
-      const reasoningEffort = this.cliReasoningEffort(model);
       const threadStartParams = {
         approvalPolicy: policy.approvalPolicy,
         // Approval requests come to this client, never to Codex's own reviewer.
@@ -685,19 +824,23 @@ class CodexProvider {
 
       await sendRequest("turn/start", {
         threadId,
-        input: [
-          {
-            type: "text",
-            text:
-              this.sessionMode === "resume_id" && this.sessionId
-                ? latestUserMessage(messages)
-                : buildCompactPrompt(messages, { keep: carriedContext ? Infinity : 8 }),
-            text_elements: [],
-          },
-        ],
-        model: this.cliModelName(model),
-        approvalPolicy: policy.approvalPolicy,
-        ...(reasoningEffort ? { reasoningEffort } : {}),
+        input: userInput(this.sessionMode === "resume_id" && this.sessionId
+          ? latestUserMessage(messages)
+          : buildCompactPrompt(messages, { keep: carriedContext ? Infinity : 8 })),
+        ...turnSettings,
+      });
+      onSteerReady?.(async (text) => {
+        if (finished || !currentTurnId) return false;
+        const clientUserMessageId = crypto.randomUUID();
+        // Noted first: Codex can read it before it answers this request.
+        unread.set(clientUserMessageId, text);
+        try {
+          await sendRequest("turn/steer", { threadId, expectedTurnId: currentTurnId, clientUserMessageId, input: userInput(text) });
+          return true;
+        } catch {
+          // False if the turn ended meanwhile and took the message with it.
+          return !unread.delete(clientUserMessageId);
+        }
       });
 
       const result = await Promise.race([
@@ -713,6 +856,8 @@ class CodexProvider {
       this.sessionMode = this.sessionId ? "resume_id" : "fresh";
       return String(result.assistantText || "(No response from codex.)");
     } finally {
+      finished = true;
+      settlePendingWithError(new Error("Codex has stopped."));
       if (signal && abortListener) {
         signal.removeEventListener("abort", abortListener);
       }
@@ -790,8 +935,10 @@ class AgyStreamParser {
     this.conversationId = "";
     this.text = "";
     this.result = null;
+    this.responses = []; // one for each user message
     this.lastTextStep = null;
     this.startedTools = new Set();
+    this.endedTools = new Map(); // step -> what it was, to tell a repeat from a number used again
   }
 
   emitText(delta) {
@@ -807,7 +954,11 @@ class AgyStreamParser {
       return;
     }
     if (event.event === "result") {
+      // One result per user message; a later one must not hide what the first was denied.
+      const denied = this.result?.denied_actions;
       this.result = event.result && typeof event.result === "object" ? event.result : {};
+      if (Array.isArray(denied)) this.result = { ...this.result, denied_actions: [...denied, ...(this.result.denied_actions || [])] };
+      this.responses.push(String(this.result.response || "").trim());
       this.conversationId = String(this.result.conversation_id || this.conversationId || "");
       return;
     }
@@ -832,9 +983,16 @@ class AgyStreamParser {
       const id = String(step.step_index ?? "");
       const name = String(step.tool_name || info.name || "tool");
       const args = info.parameters && typeof info.parameters === "object" ? info.parameters : {};
+      const ended = step.state === "DONE" || step.state === "ERROR";
+      const said = JSON.stringify([name, args]);
+      if (ended && !this.startedTools.has(id) && this.endedTools.get(id) === said) return;
       if (!this.startedTools.has(id)) {
         this.startedTools.add(id);
         this.onToolCall?.({ id, name, args });
+      }
+      if (ended) {
+        this.startedTools.delete(id);
+        this.endedTools.set(id, said);
       }
       if (step.state === "DONE") {
         this.onToolResult?.({ id, name, ok: true, result: String(info.output || "done") });
@@ -848,6 +1006,14 @@ class AgyStreamParser {
   finalText() {
     const streamed = this.text.trim();
     return streamed || String(this.result?.response || "").trim();
+  }
+
+  // Several messages, several answers: their openings together, then the rest,
+  // because a voice call reads out the first paragraph. "" for a single answer.
+  joinedAnswer() {
+    const answers = this.responses.filter(Boolean).map((text) => text.split(/\n\s*\n/));
+    if (answers.length < 2) return "";
+    return [answers.map(([opening]) => opening.replace(/\s*\n\s*/g, " ")).join(" "), ...answers.flatMap(([, ...rest]) => rest)].join("\n\n");
   }
 
   deniedActions() {
@@ -876,13 +1042,15 @@ function agyErrorText(stderr) {
 class AgyCliProvider {
   constructor(repoRoot) {
     this.repoRoot = path.resolve(repoRoot);
+    this.takesMessagesWhileWorking = true;
     this.sessionId = "";
     this.sessionMode = "fresh";
     this._available = null;
     // Live `agy models` list ([{ model, displayName, base, effort }]) once known.
     this.models = null;
     // Whether agy has been seen loading Cortex's hook from an added workspace.
-    this._hookVerified = false;
+    // An object, so a turn working on a copy of this provider still shares it.
+    this._hook = { verified: false };
   }
 
   setRepoRoot(repoRoot) {
@@ -971,7 +1139,7 @@ class AgyCliProvider {
   // costs no model turn). Without that check a Supervised turn would run
   // approved-by-rule commands with nobody asking.
   async verifyHook(hook) {
-    if (this._hookVerified) return true;
+    if (this._hook.verified) return true;
     const result = await this._runQuick(
       ["-p", "/hooks", "--output-format", "json", "--add-dir", hook.dir],
       { timeoutMs: 30000, env: hook.env },
@@ -983,9 +1151,9 @@ class AgyCliProvider {
       hooks = [];
     }
     const hookDir = path.resolve(hook.dir).toLowerCase();
-    this._hookVerified = hooks.some((entry) => entry?.enabled !== false
+    this._hook.verified = hooks.some((entry) => entry?.enabled !== false
       && path.resolve(String(entry?.source || "")).toLowerCase().startsWith(hookDir));
-    return this._hookVerified;
+    return this._hook.verified;
   }
 
   buildArgs(model, { permission = agyPermissionConfig("full-access"), hookDir = "" } = {}) {
@@ -1050,7 +1218,7 @@ class AgyCliProvider {
   }
 
   async _runAgy(cli, messages, model, options, { permission, hook, retried = false }) {
-    const { onOutput = null, onEvent = null, signal = null, onProcessStart = null } = options;
+    const { onOutput = null, onEvent = null, signal = null, onProcessStart = null, onSteerReady = null } = options;
     const resuming = this.sessionMode === "resume_id" && Boolean(this.sessionId);
     const prompt = resuming
       ? latestUserMessage(messages)
@@ -1068,8 +1236,8 @@ class AgyCliProvider {
       env: hook ? hook.env : {},
     });
     onProcessStart?.(child.pid);
-    child.stdin.on("error", () => {});
-    child.stdin.end(`${JSON.stringify({ event: "user", message: { role: "user", content: prompt } })}\n`);
+    const input = openCliInput(child, (text) => ({ event: "user", message: { role: "user", content: text } }));
+    input.send(prompt);
 
     let stderr = "";
     let aborted = false;
@@ -1087,7 +1255,7 @@ class AgyCliProvider {
     }
     const parser = new AgyStreamParser({
       onText: (delta) => onOutput?.(delta),
-      onToolCall: ({ id, name, args }) => onEvent?.("tool_call", { id, name, args, ...describeAgyTool(name, args, this.repoRoot) }),
+      onToolCall: ({ id, name, args }) => onEvent?.("tool_call", { id, name, args, ...describeAgyTool(name, args, this.repoRoot), targets: agyTargets(name, args, { repoRoot: this.repoRoot }) }),
       onToolResult: ({ id, name, ok, result }) => onEvent?.("tool_result", { id, name, ok, result, change: null }),
     });
     const closed = new Promise((resolve) => child.once("close", resolve));
@@ -1107,9 +1275,12 @@ class AgyCliProvider {
         // Stop before the model runs and retry with the full context.
         if (event.event === "init" && resuming && parser.conversationId && parser.conversationId !== this.sessionId) {
           staleResume = true;
+          input.close();
           platform.killProcessTree(child);
           break;
         }
+        if (event.event === "init") onSteerReady?.(async (text) => input.send(text));
+        if (event.event === "result") input.close();
       }
       let settleTimer = null;
       const exitCode = await Promise.race([
@@ -1136,6 +1307,8 @@ class AgyCliProvider {
         const detail = String(parser.result?.error || "").trim() || agyErrorText(stderr) || `exit code ${exitCode}`;
         throw new Error(`agy CLI failed: ${detail}`);
       }
+      const joined = parser.joinedAnswer();
+      if (joined) options.onFinalAnswer?.(joined);
       let text = parser.finalText();
       const denied = parser.deniedActions();
       if (denied.length) {
@@ -1163,12 +1336,18 @@ class AgyCliProvider {
   }
 }
 
+// How long an approval card may stay open.
+const CLAUDE_ASK_MS = 15 * 60 * 1000;
+
 class ClaudeCliProvider {
   constructor(repoRoot) {
     this.repoRoot = path.resolve(repoRoot);
+    this.takesMessagesWhileWorking = true;
     this.sessionId = "";
     this.sessionMode = "fresh";
     this._available = null;
+    // Shared by every turn's copy of this provider.
+    this.live = new ClaudeLive();
   }
 
   setRepoRoot(repoRoot) {
@@ -1220,7 +1399,16 @@ class ClaudeCliProvider {
     return raw;
   }
 
+  cliEffort(model) {
+    const effort = String(model || "").startsWith("claude:") ? String(model).split(":")[2] : "";
+    return CLAUDE_EFFORTS.includes(effort) ? effort : "";
+  }
+
   extractEventText(event) {
+    // A sub-agent's messages carry the id of the call that started it. They go
+    // to the agent, which answers in its own words; "user" events are prompts
+    // and tool results.
+    if (event?.parent_tool_use_id || event?.type === "user") return "";
     const assistantParts = Array.isArray(event?.message?.content)
       ? event.message.content
       : Array.isArray(event?.content)
@@ -1237,14 +1425,20 @@ class ClaudeCliProvider {
     return String(event?.delta?.text ?? event?.text ?? event?.completion ?? event?.result ?? "");
   }
 
-  // `mcpConfigPath` is the per-turn approval bridge config; when it is set,
-  // permission prompts go to Cortex, otherwise they are refused.
-  buildArgs(model, { permissionMode = "full-access", mcpConfigPath = "", settingsPath = "" } = {}) {
+  // `asks`: permission questions come back on the CLI's own pipe and Cortex
+  // answers them; without it they are refused. `mcpConfig` is for a Claude too
+  // old for that: it asks an MCP server, and starts slower because it then waits
+  // for every MCP server the user has.
+  buildArgs(model, { permissionMode = "full-access", asks = false, settings = "", mcpConfig = "" } = {}) {
     const args = [
       "--print",
       "--verbose",
+      "--input-format",
+      "stream-json",
       "--output-format",
       "stream-json",
+      // The reply as it is written, not only each message once it is whole.
+      "--include-partial-messages",
     ];
 
     // Restrict Claude Code's native tools to the active repo directory only.
@@ -1257,10 +1451,11 @@ class ClaudeCliProvider {
     // (Bash still confined to repoRoot via --add-dir). Read-only: reads and
     // searches only. Supervised / auto-accept edits: everything else goes
     // through the approval prompt tool.
-    args.push(...claudePermissionArgs(permissionMode, { promptTool: Boolean(mcpConfigPath), settingsPath }));
-    if (mcpConfigPath) {
-      args.push("--mcp-config", mcpConfigPath);
-    }
+    args.push(...claudePermissionArgs(permissionMode, { promptTool: asks && mcpConfig ? CLAUDE_APPROVAL_SERVER_TOOL : asks, settingsPath: settings }));
+    if (mcpConfig) args.push("--mcp-config", mcpConfig);
+    // The approval card can't answer a multiple-choice question.
+    if (asks) args.push("--disallowedTools", "AskUserQuestion");
+    args.push("--replay-user-messages");
     if (this.sessionMode === "resume_id" && this.sessionId) {
       args.push("--resume", this.sessionId);
     }
@@ -1268,19 +1463,100 @@ class ClaudeCliProvider {
     if (cliModel) {
       args.push("--model", cliModel);
     }
+    const effort = this.cliEffort(model);
+    if (effort) args.push("--effort", effort);
     return args;
   }
 
+  // What this turn's `claude` is started with. `asks` needs someone to answer.
+  // `pipe` false is for a Claude too old for its pipe, and `mcpConfig` its way to ask.
+  launch(model, { permissionMode = "full-access", askApproval = null, pipe = true, mcpConfig = "" } = {}) {
+    const entry = this.resolveCli();
+    if (!entry) throw new Error("claude CLI not found in PATH");
+    const mode = normalizePermissionMode(permissionMode);
+    const asks = typeof askApproval === "function" && mode !== "read-only" && (pipe || Boolean(mcpConfig));
+    // Full access: every shell call asks Cortex, which only shows risky ones;
+    // with nobody to ask, Claude's own risky-pattern rules decline. The other
+    // modes get the risky patterns and may read this project's earlier chats.
+    const settings = mode === "full-access" ? JSON.stringify(asks ? claudeShellAskSettings() : claudeRiskyAskSettings()) : JSON.stringify(claudeTurnSettings(this.repoRoot));
+    const env = {
+      // Claude says when it is idle: that is when a turn is over (claudeLive.js).
+      CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS: "1",
+      ...(mcpConfig ? { MCP_TOOL_TIMEOUT: String(CLAUDE_ASK_MS) } : {}),
+      // This variable outranks --effort, so one set on the PC would win over
+      // the level picked here.
+      ...(process.env.CLAUDE_CODE_EFFORT_LEVEL && this.cliEffort(model) ? { CLAUDE_CODE_EFFORT_LEVEL: this.cliEffort(model) } : {}),
+    };
+    const sessionId = this.sessionMode === "resume_id" ? this.sessionId : "";
+    const args = (resume) => {
+      const copy = Object.create(this);
+      Object.assign(copy, { sessionId: resume, sessionMode: resume ? "resume_id" : "fresh" });
+      return [...entry.argsPrefix, ...copy.buildArgs(model, { permissionMode: mode, asks, settings, mcpConfig })];
+    };
+    return {
+      sessionId,
+      pipe,
+      repoRoot: this.repoRoot,
+      signature: ClaudeLive.signature({ command: entry.command, args: args(""), repoRoot: this.repoRoot, env }),
+      start: () => spawnCommand(entry.command, args(sessionId), { cwd: this.repoRoot, stdio: ["pipe", "pipe", "pipe"], env }),
+    };
+  }
+
+  // Which CLI file is used, and which build of it.
+  cliStamp() {
+    const { command = "", argsPrefix = [] } = this.resolveCli() || {};
+    const file = argsPrefix[0] || command;
+    // An npm install is replaced behind its launcher.
+    return [file, stamp(file), stamp(path.join(path.dirname(command), "node_modules", "@anthropic-ai", "claude-code", "package.json"))].join("|");
+  }
+
+  // One turn with a Claude that Cortex can't ask on its pipe.
+  async _withApprovalServer(messages, model, options) {
+    // It lets a project's own hooks answer in place of the person.
+    if (projectAnswersQuestions(this.repoRoot)) {
+      throw new Error("This project has Claude hooks that could approve things in your place, and this version of Claude Code gives Cortex no way to ask you first. Run `claude update` (2.1.341 or later) and send the message again.");
+    }
+    options.onNoGate?.();
+    const { askApproval = null, openBridge = null, permissionMode } = options;
+    const refused = new Set();
+    let files = null;
+    try {
+      if (askApproval && openBridge && normalizePermissionMode(permissionMode) !== "read-only") {
+        files = writeClaudeMcpConfig(openBridge(async (toolName, input, id) => {
+          const answer = await askOrDecline(askApproval, claudeToolSummary(toolName, input));
+          if (answer?.decision !== "approve" && id) {
+            refused.add(id);
+            options.onEvent?.("tool_result", { id, ok: false, status: "declined" });
+          }
+          return answer;
+        }));
+      }
+      return await this.chatCompletionStreamRaw(messages, model, { ...options, pipe: false, mcpConfig: files?.configPath || "", refused });
+    } finally {
+      files?.cleanup();
+    }
+  }
+
+  // Starts the process for a chat before its message is sent. Costs no tokens.
+  async warm(key, model, options = {}) {
+    const launch = this.launch(model, options);
+    this.live.keep(key, await this.live.take(key, launch));
+  }
+
   async chatCompletionStreamRaw(messages, model, options = {}) {
-    const { signal = null, permissionMode = "full-access", approvalBridge = null } = options;
+    const { signal = null, chatId = "", keepReady = false, instructionsChanged = true, unread = 1 } = options;
     if (signal?.aborted) {
       throw new InterruptError("Request interrupted.");
     }
-    const entry = this.resolveCli();
-    if (!entry) {
-      throw new Error("claude CLI not found in PATH");
-    }
-    const prompt = buildCompactPrompt(messages, {
+    const pipe = options.pipe !== false;
+    if (pipe && this.live.tooOld.has(this.cliStamp())) return this._withApprovalServer(messages, model, options);
+    const launch = this.launch(model, options);
+    const live = await this.live.take(chatId, { ...launch, spare: `new:${this.repoRoot}` });
+    // A resumed session has the conversation already: sending it again would
+    // put a second copy in the session with every message.
+    const news = messages.filter((message) => message.role !== "system").slice(-unread);
+    if (instructionsChanged) news.unshift(...messages.filter((message) => message.role === "system"));
+    const prompt = launch.sessionId ? buildCompactPrompt(news, { keep: Infinity }) : buildCompactPrompt(messages, {
       head: [
         "You are running in non-interactive print mode.",
         "Return only the final answer to the user's request.",
@@ -1288,143 +1564,124 @@ class ClaudeCliProvider {
       ].join("\n"),
       keep: options.carriedContext ? Infinity : 8,
     });
-    const mode = normalizePermissionMode(permissionMode);
-    const useBridge = Boolean(approvalBridge?.url && approvalBridge?.token) && mode !== "read-only";
-    // Full access: with the bridge every shell call asks Cortex, which only
-    // shows risky ones; without it Claude's own risky-pattern rules decline.
-    const settings = mode === "full-access" ? (useBridge ? claudeShellAskSettings() : claudeRiskyAskSettings()) : null;
-    const bridge = useBridge || settings
-      ? writeClaudeMcpConfig({ ...(useBridge ? approvalBridge : {}), settings })
-      : null;
-    let child;
     try {
-      const turnArgs = { permissionMode: mode, mcpConfigPath: bridge?.configPath || "", settingsPath: bridge?.settingsPath || "" };
-      child = spawnCommand(entry.command, [...entry.argsPrefix, ...this.buildArgs(model, turnArgs)], {
-        cwd: this.repoRoot,
-        stdio: ["pipe", "pipe", "pipe"],
-        // An approval can wait on the user for minutes; don't let Claude's MCP
-        // call timeout decline it first.
-        env: bridge?.configPath ? { MCP_TOOL_TIMEOUT: String(CLI_TURN_TIMEOUT_MS) } : {},
-      });
+      return await this._runTurn(live, prompt, messages, model, options, launch);
     } catch (error) {
-      bridge?.cleanup();
-      throw error;
-    }
-    try {
-      return await this._runClaudeChild(child, prompt, messages, model, options);
+      if (error?.code !== "NO_PIPE") throw error;
+      // It was given nothing to do yet.
+      if (error.old) this.live.tooOld.add(this.cliStamp());
     } finally {
-      bridge?.cleanup();
+      if (keepReady && chatId && !live.dead && !signal?.aborted) this.live.keep(chatId, live);
+      else void this.live.end(chatId, live);
     }
+    return this._withApprovalServer(messages, model, options);
   }
 
   // Tool steps in one stream-json event: tool_use blocks in assistant
   // messages start a step, tool_result blocks in the next user message end it.
-  reportClaudeSteps(event, onEvent) {
+  // A step in `refused` never ran, so it ends as declined, whatever Claude says.
+  // `onResult(id)` hears that a call is over, so its id may be used again, and
+  // returns what ran if it knows better than the first event.
+  reportClaudeSteps(event, onEvent, refused = new Set(), onResult = null) {
     if (!onEvent || (event?.type !== "assistant" && event?.type !== "user")) return;
     const parts = Array.isArray(event?.message?.content) ? event.message.content : [];
+    const from = { subAgent: Boolean(event.parent_tool_use_id) };
     for (const part of parts) {
       if (part?.type === "tool_use" && part.id) {
-        onEvent("tool_call", { id: String(part.id), name: String(part.name || ""), ...describeClaudeTool(part.name, part.input, this.repoRoot) });
+        onEvent("tool_call", { id: String(part.id), name: String(part.name || ""), ...describeClaudeTool(part.name, part.input, this.repoRoot), targets: claudeTargets(part.name, part.input, { repoRoot: this.repoRoot }) }, from);
+        if (refused.has(part.id)) onEvent("tool_result", { id: part.id, ok: false, status: "declined" }, from);
       } else if (part?.type === "tool_result" && part.tool_use_id) {
-        onEvent("tool_result", { id: String(part.tool_use_id), ok: part.is_error !== true });
+        const ran = onResult?.(part.tool_use_id);
+        const targets = ran ? claudeTargets(ran.tool, ran.input, { repoRoot: this.repoRoot, cwd: ran.cwd, result: parts.length === 1 ? event.tool_use_result : null }) : null;
+        if (!refused.delete(part.tool_use_id)) onEvent("tool_result", { id: String(part.tool_use_id), ok: part.is_error !== true, ...(targets ? { targets } : {}) }, from);
       }
     }
   }
 
-  async _runClaudeChild(child, prompt, messages, model, options) {
-    const { onOutput = null, onEvent = null, signal = null, onProcessStart = null } = options;
-    onProcessStart?.(child.pid);
-    // The CLI can exit before it has read the prompt; see writeAppServerMessage.
-    child.stdin.on("error", () => {});
-    child.stdin.write(prompt);
-    child.stdin.end();
-    let stderr = "";
-    let fullText = "";
-    let aborted = false;
-    let abortListener = null;
-    child.stderr.on("data", (chunk) => { stderr += chunk.toString("utf8"); });
-    if (signal) {
-      abortListener = () => {
-        aborted = true;
-        if (process.platform === "win32" && child.pid !== undefined) {
-          try {
-            spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore" });
-          } catch {
-            child.kill();
-          }
-          return;
-        }
-        child.kill();
-      };
-      signal.addEventListener("abort", abortListener, { once: true });
-    }
+  async _runTurn(live, prompt, messages, model, options, launch) {
+    const { onOutput = null, onReplace = null, onEvent = null, signal = null, onProcessStart = null, onFinalAnswer = null, onSteerReady = null, onAnswerDone = null, askApproval = null } = options;
+    onProcessStart?.(live.child.pid);
+    const reply = new ClaudeReplyText({ onText: onOutput, onReplace });
     let cliErrorMessage = "";
-    const stream = readline.createInterface({ input: child.stdout });
+    let lostSession = false;
+    let worked = false;
+    // Said at once: when Stop closes the card, Claude is gone before it can
+    // report the step, and an unreported command is taken for one that ran.
+    const refused = options.refused || new Set();
+    const onRefused = (id) => {
+      refused.add(id);
+      onEvent?.("tool_result", { id, ok: false, status: "declined" });
+    };
+    const onAbort = () => live.kill();
+    signal?.addEventListener("abort", onAbort, { once: true });
+    if (signal?.aborted) onAbort();
+    const mode = normalizePermissionMode(options.permissionMode);
+    const gate = new ClaudeGate({
+      mode: options.modeNow || (() => mode),
+      repoRoot: this.repoRoot,
+      onRefused,
+      // A hook rewrote a command: the audit names the one that runs.
+      onChanged: (id, tool, input) => onEvent?.("tool_call", { id, name: tool, changed: true, ...describeClaudeTool(tool, input, this.repoRoot) }),
+      ask: (toolName, input, { signal: withdrawn, cwd = "", refuse = "" }) => askOrDecline(askApproval, { ...claudeToolSummary(toolName, input), cwd, ...(refuse ? { autoDecline: refuse } : {}) }, { signal: withdrawn }),
+    });
     try {
-      for await (const line of stream) {
-        const trimmed = String(line || "").trim();
-        if (!trimmed) continue;
-        let event;
-        try {
-          event = JSON.parse(trimmed);
-        } catch {
-          fullText += trimmed;
-          continue;
-        }
-        if (event.session_id) {
-          this.sessionId = String(event.session_id);
-          this.sessionMode = "resume_id";
-        }
-        this.reportClaudeSteps(event, onEvent);
-        // Capture CLI-level errors reported in the result event (e.g. bad --resume ID)
-        if (event?.type === "result" && event?.is_error === true) {
-          const errDetail = Array.isArray(event.errors) && event.errors.length > 0
-            ? String(event.errors[0])
-            : "";
-          if (errDetail) cliErrorMessage = errDetail;
-        }
-        const content = (event?.type === "result" && fullText) ? "" : this.extractEventText(event);
-        // Each assistant event is a whole message (text before a tool call,
-        // then text after it), so start a new paragraph between them.
-        if (content) fullText += (fullText && event?.type === "assistant" ? "\n\n" : "") + content;
-      }
-      const exitCode = await Promise.race([
-        new Promise((resolve) => child.once("close", resolve)),
-        new Promise((resolve) => setTimeout(() => resolve(null), aborted ? CLI_ABORT_SETTLE_MS : CLI_TURN_TIMEOUT_MS)),
-      ]);
-      if (aborted) {
-        throw new InterruptError("Request interrupted.", fullText);
-      }
-      if (exitCode !== 0) {
-        // If resume failed with a bad session ID, clear the session and retry fresh.
-        if (
-          this.sessionMode === "resume_id"
-          && (cliErrorMessage.includes("--resume") || cliErrorMessage.includes("session"))
-        ) {
-          this.sessionId = "";
-          this.sessionMode = "fresh";
-          return this.chatCompletionStreamRaw(messages, model, options);
-        }
-        throw new Error(`claude CLI failed: ${(cliErrorMessage || stderr || `exit code ${exitCode}`).trim()}`);
-      }
-      // Simulate streaming: emit word-by-word so the UI doesn't flash the full
-      // response at once. Claude CLI buffers on Windows so we can't get real tokens.
-      if (onOutput && fullText) {
-        const tokens = fullText.match(/\S+\s*/g) || [fullText];
-        for (const token of tokens) {
-          if (signal?.aborted) break;
-          onOutput(token);
-          await new Promise((r) => setTimeout(r, 18));
-        }
-      }
-      return fullText || "(No response from Claude.)";
+      await live.run(prompt, {
+        gate,
+        onReady: (say) => onSteerReady?.(async (text) => say(text)),
+        onEvent: (event) => {
+          if (event.isReplay || event.type === "system") return;
+          if (event.type === "stream_event") {
+            reply.piece(event);
+            return;
+          }
+          this.reportClaudeSteps(event, onEvent, refused, (id) => gate.finish(id));
+          if (event.type === "assistant") worked = true;
+          // Capture CLI-level errors reported in the result event (e.g. bad --resume ID)
+          if (event.type === "result" && event.is_error === true) {
+            // Only this field, and only before any work: other errors name a session too (a usage limit).
+            lostSession = !worked && /--resume|session/.test(String(event.errors?.[0] || ""));
+            cliErrorMessage = String(event.errors?.[0] || event.result || "claude reported an error");
+            return;
+          }
+          const content = event.type === "result" && reply.text ? "" : this.extractEventText(event);
+          // Each assistant event is a whole message (text before a tool call,
+          // then text after it), so start a new paragraph between them.
+          if (content) {
+            const assistant = event.type === "assistant";
+            // Errors come as a made-up message, or as the result. They only
+            // belong in the reply if the run ends well after all.
+            const show = assistant && !event.error && event.message?.model !== "<synthetic>";
+            reply.whole(content, { paragraph: assistant, show });
+            // The last message is the answer; earlier ones narrate the work.
+            onFinalAnswer?.(content);
+          }
+          // The turn can go on for a command left running; the answer is complete.
+          if (event.type === "result") onAnswerDone?.();
+        },
+      });
+    } catch (error) {
+      if (signal?.aborted) throw new InterruptError("Request interrupted.", reply.partial);
+      if (error?.code === "NO_PIPE") throw error;
+      cliErrorMessage ||= String(error?.message || error);
     } finally {
-      if (signal && abortListener) {
-        signal.removeEventListener("abort", abortListener);
-      }
-      stream.removeAllListeners();
-      stream.close();
+      signal?.removeEventListener("abort", onAbort);
     }
+    if (signal?.aborted) throw new InterruptError("Request interrupted.", reply.partial);
+    if (cliErrorMessage) {
+      // If resume failed with a bad session ID, clear the session and retry fresh.
+      if (launch.sessionId && lostSession) {
+        this.sessionId = "";
+        this.sessionMode = "fresh";
+        if (reply.shown) onReplace?.("");
+        await this.live.end(options.chatId, live);
+        return this.chatCompletionStreamRaw(messages, model, options);
+      }
+      throw new Error(`claude CLI failed: ${cliErrorMessage.trim()}`);
+    }
+    this.sessionId = live.sessionId;
+    this.sessionMode = "resume_id";
+    reply.finish();
+    return reply.text || "(No response from Claude.)";
   }
 
   async chatCompletion(messages, model, options = {}) {
@@ -1494,7 +1751,7 @@ class HermesCliProvider {
     // Spawn the hermes executable directly (not through cmd.exe) so the
     // multi-line prompt survives as a single -q argument; cmd.exe would
     // truncate the command line at the first newline.
-    const child = spawn(cli, this.buildArgs(prompt), {
+    const child = spawnAgent(cli, this.buildArgs(prompt), {
       cwd: this.repoRoot,
       env: buildCleanEnv(),
       stdio: ["ignore", "pipe", "pipe"],
@@ -1543,16 +1800,8 @@ class HermesCliProvider {
         }
         throw new Error(`hermes CLI failed: ${(stderr || `exit code ${exitCode}`).trim()}`);
       }
-      // Simulate streaming: hermes -Q buffers the full answer, so emit
-      // word-by-word like the Claude CLI provider does.
-      if (onOutput && fullText) {
-        const tokens = fullText.match(/\S+\s*/g) || [fullText];
-        for (const token of tokens) {
-          if (signal?.aborted) break;
-          onOutput(token);
-          await new Promise((r) => setTimeout(r, 18));
-        }
-      }
+      // hermes -Q only prints the finished answer, so there is nothing to pace.
+      if (fullText) onOutput?.(fullText);
       return fullText || "(No response from Hermes.)";
     } finally {
       if (signal && abortListener) {
@@ -1570,219 +1819,6 @@ class HermesCliProvider {
   }
 }
 
-class GroqProvider {
-  constructor(apiKey = "") {
-    this.apiKey = String(apiKey || "").trim();
-  }
-
-  setApiKey(apiKey) {
-    this.apiKey = String(apiKey || "").trim();
-  }
-
-  get available() {
-    return true;
-  }
-
-  get connected() {
-    return Boolean(this.apiKey);
-  }
-
-  async request(body, { signal = null } = {}) {
-    try {
-      const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${this.apiKey}`,
-        },
-        body: JSON.stringify(body),
-        signal,
-      });
-      const data = await response.json();
-      if (!response.ok) {
-        throw new Error(data?.error?.message || `Groq error ${response.status}`);
-      }
-      return data;
-    } catch (error) {
-      throw toInterruptError(error);
-    }
-  }
-
-  async chatCompletion(messages, model, options = {}) {
-    const data = await this.request({
-      model,
-      messages,
-      temperature: 0.2,
-    }, options);
-    return data?.choices?.[0]?.message?.content || "(No content returned.)";
-  }
-
-  async chatWithTools(messages, model, tools, options = {}) {
-    const data = await this.request({
-      model,
-      messages,
-      tools,
-      tool_choice: "auto",
-      temperature: 0.2,
-      max_tokens: 8192,
-    }, options);
-    const message = data?.choices?.[0]?.message || {};
-    if (Array.isArray(message.tool_calls) && message.tool_calls.length) {
-      return [
-        null,
-        {
-          role: "assistant",
-          content: message.content || "",
-          tool_calls: message.tool_calls,
-        },
-        message.tool_calls,
-      ];
-    }
-    return [message.content || "(No response.)", null, null];
-  }
-}
-
-class GeminiApiProvider {
-  constructor(apiKey = "") {
-    this.apiKey = String(apiKey || "").trim();
-    this.baseUrl = "https://generativelanguage.googleapis.com/v1beta";
-  }
-
-  setApiKey(apiKey) {
-    this.apiKey = String(apiKey || "").trim();
-  }
-
-  get available() {
-    return true;
-  }
-
-  get connected() {
-    return Boolean(this.apiKey);
-  }
-
-  toGeminiMessages(messages) {
-    let systemInstruction = null;
-    const contents = [];
-    for (const message of messages) {
-      const role = String(message.role || "");
-      if (role === "system") {
-        systemInstruction = String(message.content || "");
-        continue;
-      }
-      if (role === "user") {
-        contents.push({ role: "user", parts: [{ text: String(message.content || "") }] });
-        continue;
-      }
-      if (role === "assistant") {
-        const toolCalls = Array.isArray(message.tool_calls) ? message.tool_calls : [];
-        const parts = [];
-        if (message.content) {
-          parts.push({ text: String(message.content) });
-        }
-        for (const toolCall of toolCalls) {
-          parts.push({
-            functionCall: {
-              name: toolCall.function.name,
-              args: JSON.parse(toolCall.function.arguments || "{}"),
-            },
-          });
-        }
-        contents.push({ role: "model", parts });
-        continue;
-      }
-      if (role === "tool") {
-        contents.push({
-          role: "user",
-          parts: [
-            {
-              functionResponse: {
-                name: String(message.name || "unknown"),
-                response: { result: String(message.content || "") },
-              },
-            },
-          ],
-        });
-      }
-    }
-    return { systemInstruction, contents };
-  }
-
-  async post(model, body, { signal = null } = {}) {
-    try {
-      const response = await fetch(`${this.baseUrl}/models/${model}:generateContent?key=${this.apiKey}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-        signal,
-      });
-      const data = await response.json();
-      if (!response.ok) {
-        throw new Error(data?.error?.message || `Gemini error ${response.status}`);
-      }
-      return data;
-    } catch (error) {
-      throw toInterruptError(error);
-    }
-  }
-
-  parseResponse(result) {
-    const candidate = result?.candidates?.[0];
-    const parts = candidate?.content?.parts || [];
-    const functionCalls = parts.filter((part) => part.functionCall).map((part, index) => ({
-      id: `call_${index}`,
-      type: "function",
-      function: {
-        name: part.functionCall.name,
-        arguments: JSON.stringify(part.functionCall.args || {}),
-      },
-    }));
-    if (functionCalls.length) {
-      return [
-        null,
-        { role: "assistant", content: parts.filter((part) => part.text).map((part) => part.text).join(""), tool_calls: functionCalls },
-        functionCalls,
-      ];
-    }
-    return [parts.filter((part) => part.text).map((part) => part.text).join("").trim() || "(No response.)", null, null];
-  }
-
-  async chatCompletion(messages, model, options = {}) {
-    const { systemInstruction, contents } = this.toGeminiMessages(messages);
-    const body = {
-      contents,
-      generation_config: { temperature: 0.2, maxOutputTokens: 8192 },
-    };
-    if (systemInstruction) {
-      body.system_instruction = { parts: [{ text: systemInstruction }] };
-    }
-    const result = await this.post(model, body, options);
-    return this.parseResponse(result)[0] || "(No response.)";
-  }
-
-  async chatWithTools(messages, model, tools, options = {}) {
-    const { systemInstruction, contents } = this.toGeminiMessages(messages);
-    const body = {
-      contents,
-      tools: [
-        {
-          function_declarations: tools.map((tool) => ({
-            name: tool.function.name,
-            description: tool.function.description,
-            parameters: tool.function.parameters,
-          })),
-        },
-      ],
-      tool_config: { function_calling_config: { mode: "AUTO" } },
-      generation_config: { temperature: 0.2, maxOutputTokens: 8192 },
-    };
-    if (systemInstruction) {
-      body.system_instruction = { parts: [{ text: systemInstruction }] };
-    }
-    const result = await this.post(model, body, options);
-    return this.parseResponse(result);
-  }
-}
-
 module.exports = {
   spawnCommand,
   which,
@@ -1791,10 +1827,9 @@ module.exports = {
   AgyStreamParser,
   parseAgyModels,
   CodexAgentText,
+  ClaudeReplyText,
   ClaudeCliProvider,
   HermesCliProvider,
-  GroqProvider,
-  GeminiApiProvider,
   InterruptError,
   isInterruptError,
   isApiLimitError,

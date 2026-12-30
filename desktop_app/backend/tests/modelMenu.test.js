@@ -44,7 +44,7 @@ test("modelRows keeps models without effort levels as single rows", async () => 
   const rows = modelRows(ANTIGRAVITY);
   assert.deepEqual(rows.map((row) => [row.name, row.options.map((option) => option.effort)]), [
     ["Default [Antigravity]", [""]],
-    ["Gemini 3.8 Flash", ["High", "Low"]],
+    ["Gemini 3.8 Flash", ["Low", "High"]],
     ["Claude Sonnet 4.6 (Thinking)", [""]],
   ]);
   assert.deepEqual(modelRows(null), []);
