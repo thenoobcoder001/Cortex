@@ -83,6 +83,7 @@
 }
 
 .turn-changes-reverted {
+  white-space: nowrap;
   padding: 1px 6px;
   border-radius: 999px;
   background: var(--surface-muted-strong);
@@ -351,4 +352,65 @@
 
 .tdiff-panel .spin {
   animation: spin 1s linear infinite;
+}
+
+.revert-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex-shrink: 0;
+  max-height: 60%;
+  overflow: auto;
+  margin: 8px 12px 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.revert-confirm ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.revert-confirm p {
+  margin: 0;
+  color: var(--text-muted);
+}
+
+.revert-choice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 4px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.revert-choice:hover {
+  background: var(--surface-muted-strong);
+}
+
+.revert-choice-effect {
+  color: var(--text-faint);
+  white-space: nowrap;
+}
+
+.revert-doubtful {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-muted);
+}
+
+.revert-doubtful-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-weight: 600;
 }

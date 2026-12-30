@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ChevronDown, ChevronRight, Loader2, Undo2, X } from "lucide-react";
+import { ChevronDown, ChevronRight, Loader2, Redo2, Undo2, X } from "lucide-react";
 import { postJson } from "../app/api.js";
+import { countFiles, doubtText, revertChoices } from "../app/revertChoice.js";
+import RevertConfirm from "./RevertConfirm.jsx";
 import "../diff.css";
 
 const ACTION_LETTER = { added: "A", modified: "M", deleted: "D" };
@@ -95,17 +97,17 @@ export default function DiffPanel({ backendUrl, chatId, repoRoot, turnId, onClos
     void load();
   }, [load]);
 
-  const revert = async (filePath = null) => {
+  // Both ways: "revert", and "undo-revert" for what a revert replaced.
+  const change = async (action, paths) => {
     setBusy(true);
     setError("");
     setNotice("");
     try {
-      const result = await postJson(backendUrl, "/api/turns/revert", {
-        chatId, turnId, repoRoot, ...(filePath ? { path: filePath } : {}),
-      });
+      const result = await postJson(backendUrl, `/api/turns/${action}`, { chatId, turnId, repoRoot, paths });
       setData(result.turn);
       if (result.snapshot) onSnapshot?.(result.snapshot);
-      setNotice(result.reverted.length === 1 ? `Reverted ${result.reverted[0]}.` : `Reverted ${result.reverted.length} files.`);
+      const what = result.reverted.length === 1 ? result.reverted[0] : countFiles(result.reverted.length);
+      setNotice(action === "revert" ? `Reverted ${what}. The version before this is kept, so you can undo it.` : `Put back ${what}.`);
     } catch (nextError) {
       setError(String(nextError?.message || nextError));
       // Refresh so files that changed since show why they can't be reverted.
@@ -118,7 +120,9 @@ export default function DiffPanel({ backendUrl, chatId, repoRoot, turnId, onClos
 
   const files = data?.files || [];
   const pending = files.filter((file) => file.status !== "reverted");
-  const canRevertTurn = pending.length > 0 && pending.every((file) => file.revertable);
+  const { sure, doubtful } = revertChoices(files);
+  const canRevertTurn = sure.length + doubtful.length > 0;
+  const undoable = files.filter((file) => file.undoable).map((file) => file.path);
   const summary = data?.summary;
 
   const jumpTo = (filePath) => {
@@ -155,27 +159,23 @@ export default function DiffPanel({ backendUrl, chatId, repoRoot, turnId, onClos
               {allCollapsed ? "Expand all" : "Collapse all"}
             </button>
           )}
-          {pending.length > 0 && (
-            confirming === "*" ? (
-              <>
-                <button type="button" className="tdiff-btn danger" disabled={busy} onClick={() => void revert()}>
-                  {busy ? <Loader2 size={13} className="spin" aria-hidden="true" /> : <Undo2 size={13} aria-hidden="true" />}
-                  Confirm revert
-                </button>
-                <button type="button" className="tdiff-btn" disabled={busy} onClick={() => setConfirming("")}>Cancel</button>
-              </>
-            ) : (
-              <button
-                type="button"
-                className="tdiff-btn"
-                disabled={!canRevertTurn || busy}
-                title={canRevertTurn ? "Restore every file to how it was before this turn" : "Some files can't be reverted (see below)"}
-                onClick={() => setConfirming("*")}
-              >
-                <Undo2 size={13} aria-hidden="true" />
-                Revert this turn
-              </button>
-            )
+          {undoable.length > 0 && (
+            <button type="button" className="tdiff-btn" disabled={busy} title="Put back the versions from before the revert" onClick={() => void change("undo-revert", undoable)}>
+              <Redo2 size={13} aria-hidden="true" />
+              Undo revert
+            </button>
+          )}
+          {pending.length > 0 && confirming !== "*" && (
+            <button
+              type="button"
+              className="tdiff-btn"
+              disabled={!canRevertTurn || busy}
+              title={canRevertTurn ? "Choose which files go back to how they were before this turn" : "These files can't be reverted (see below)"}
+              onClick={() => setConfirming("*")}
+            >
+              <Undo2 size={13} aria-hidden="true" />
+              Revert this turn
+            </button>
           )}
           <button type="button" className="tdiff-icon-btn" onClick={onClose} aria-label="Close diff panel">
             <X size={16} />
@@ -185,6 +185,9 @@ export default function DiffPanel({ backendUrl, chatId, repoRoot, turnId, onClos
 
       {error && <div className="tdiff-panel-error" role="alert">{error}</div>}
       {notice && <div className="tdiff-panel-notice" role="status">{notice}</div>}
+      {confirming === "*" && (
+        <RevertConfirm files={files} busy={busy} onRevert={(paths) => void change("revert", paths)} onCancel={() => setConfirming("")} />
+      )}
 
       {loading && !data ? (
         <div className="tdiff-panel-empty"><Loader2 size={16} className="spin" aria-hidden="true" /> Loading changes…</div>
@@ -220,11 +223,17 @@ export default function DiffPanel({ backendUrl, chatId, repoRoot, turnId, onClos
                     <span className="turn-changes-add">+{file.additions}</span>
                     <span className="turn-changes-del">−{file.deletions}</span>
                   </button>
+                  {file.doubt && <span className="turn-changes-reverted" title={doubtText(file)}>May not be the agent&apos;s</span>}
                   {file.status === "reverted" ? (
-                    <span className="turn-changes-reverted">Reverted</span>
+                    <>
+                      <span className="turn-changes-reverted">Reverted</span>
+                      {file.undoable && (
+                        <button type="button" className="tdiff-btn" disabled={busy} title="Put back the version from before the revert" onClick={() => void change("undo-revert", [file.path])}>Undo</button>
+                      )}
+                    </>
                   ) : confirming === file.path ? (
                     <>
-                      <button type="button" className="tdiff-btn danger" disabled={busy} onClick={() => void revert(file.path)}>Confirm</button>
+                      <button type="button" className="tdiff-btn danger" disabled={busy} onClick={() => void change("revert", [file.path])}>Confirm</button>
                       <button type="button" className="tdiff-btn" disabled={busy} onClick={() => setConfirming("")}>Cancel</button>
                     </>
                   ) : (
@@ -239,6 +248,9 @@ export default function DiffPanel({ backendUrl, chatId, repoRoot, turnId, onClos
                     </button>
                   )}
                 </div>
+                {confirming === file.path && file.doubt && (
+                  <div className="tdiff-file-blocked" role="alert">{doubtText(file)} Its current version is kept, so you can undo this.</div>
+                )}
                 {file.blockedReason && file.status !== "reverted" && (
                   <div className="tdiff-file-blocked">{file.blockedReason}</div>
                 )}

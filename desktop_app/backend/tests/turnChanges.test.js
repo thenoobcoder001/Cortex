@@ -3,6 +3,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
+const { projectDataDir } = require("../projectData");
 const { DesktopSessionService } = require("../sessionService");
 const { startBackendServer } = require("../server");
 
@@ -26,7 +27,8 @@ class MemoryConfig {
 }
 
 // A CLI provider whose "agent" runs `edit(repoRoot)` mid-turn, the way
-// Claude/Codex CLIs edit files internally.
+// Claude/Codex CLIs edit files internally. The names `edit` returns are the
+// ones its edit steps report.
 class EditingCliProvider {
   constructor(repoRoot) {
     this.repoRoot = repoRoot;
@@ -35,15 +37,18 @@ class EditingCliProvider {
     this.sessionId = "";
     this.sessionMode = "fresh";
     this.edit = () => {};
-    this.lastMessages = null;
+    this.seen = {}; // shared: each turn runs on a copy of the provider
   }
 
   setRepoRoot() {}
   setApiKey() {}
 
-  async chatCompletionStreamRaw(messages) {
-    this.lastMessages = messages;
-    this.edit(this.repoRoot);
+  async chatCompletionStreamRaw(messages, _model, { onEvent = null } = {}) {
+    this.seen.messages = messages;
+    for (const name of this.edit(this.repoRoot) || []) {
+      onEvent?.("tool_call", { id: `edit-${name}`, kind: "edit", label: `Edited ${name}`, paths: [name] });
+      onEvent?.("tool_result", { id: `edit-${name}`, ok: true });
+    }
     return "done";
   }
 
@@ -90,9 +95,10 @@ const standardEdit = (root) => {
   fs.mkdirSync(path.join(root, "src"), { recursive: true });
   fs.writeFileSync(path.join(root, "src", "new.js"), "export {};\n", "utf8");
   fs.rmSync(path.join(root, "old.txt"));
+  return ["app.js", "src/new.js", "old.txt"];
 };
 
-test("a turn that changes files stores a summary on the message and a full record in .cortex/chats", async () => {
+test("a turn that changes files stores a summary on the message and a full record next to the chats", async () => {
   const repoRoot = makeRepo();
   const { service, claude } = makeService(repoRoot);
   claude.edit = standardEdit;
@@ -103,7 +109,7 @@ test("a turn that changes files stores a summary on the message and a full recor
     { ...message.turnChanges, id: "x" },
     { id: "x", files: 3, additions: 2, deletions: 2, reverted: "none" },
   );
-  const turnDir = path.join(repoRoot, ".cortex", "chats", "turns", chatId);
+  const turnDir = path.join(projectDataDir(repoRoot, "chats"), "turns", chatId);
   assert.ok(fs.existsSync(path.join(turnDir, `${message.turnChanges.id}.json`)));
 
   const view = service.getTurnDiff({ chatId, turnId: message.turnChanges.id });
@@ -129,8 +135,8 @@ test("turn metadata is not sent to the provider on the next turn", async () => {
   const { chatId } = await runTurn(service, "first");
   claude.edit = () => {};
   await runTurn(service, "second", chatId);
-  assert.ok(claude.lastMessages.length > 1);
-  assert.ok(claude.lastMessages.every((m) => !("turnChanges" in m)));
+  assert.ok(claude.seen.messages.length > 1);
+  assert.ok(claude.seen.messages.every((m) => !("turnChanges" in m)));
 });
 
 test("a turn that changes nothing gets no summary and no record", async () => {
@@ -138,7 +144,7 @@ test("a turn that changes nothing gets no summary and no record", async () => {
   const { service } = makeService(repoRoot);
   const { chatId } = await runTurn(service, "just talk");
   assert.equal(lastAssistant(service, chatId).turnChanges, undefined);
-  assert.ok(!fs.existsSync(path.join(repoRoot, ".cortex", "chats", "turns", chatId)));
+  assert.ok(!fs.existsSync(path.join(projectDataDir(repoRoot, "chats"), "turns", chatId)));
 });
 
 test("revert restores every file to its pre-turn state and audits each one", async () => {
@@ -202,7 +208,10 @@ test("revert refuses, writing nothing, when a file changed again after the turn"
 test("revert refuses when a deleted file was created again", async () => {
   const repoRoot = makeRepo();
   const { service, claude } = makeService(repoRoot);
-  claude.edit = (root) => fs.rmSync(path.join(root, "old.txt"));
+  claude.edit = (root) => {
+    fs.rmSync(path.join(root, "old.txt"));
+    return ["old.txt"];
+  };
   const { chatId } = await runTurn(service, "delete");
   const turnId = lastAssistant(service, chatId).turnChanges.id;
   fs.writeFileSync(path.join(repoRoot, "old.txt"), "brand new\n", "utf8");
@@ -210,24 +219,33 @@ test("revert refuses when a deleted file was created again", async () => {
   assert.equal(fs.readFileSync(path.join(repoRoot, "old.txt"), "utf8"), "brand new\n");
 });
 
-test("binary and non-UTF-8 files are flagged and cannot be reverted", async () => {
+test("binary and non-UTF-8 files go back byte for byte", async () => {
   const repoRoot = makeRepo();
-  fs.writeFileSync(path.join(repoRoot, "logo.bin"), Buffer.from([0x89, 0x50, 0x00, 0x01]));
-  fs.writeFileSync(path.join(repoRoot, "latin1.txt"), Buffer.from([0x63, 0x61, 0x66, 0xe9, 0x0a]));
+  const before = {
+    "logo.bin": Buffer.from([0x89, 0x50, 0x00, 0x01]),
+    "latin1.txt": Buffer.from([0x63, 0x61, 0x66, 0xe9, 0x0a]),
+    // A cut emoji: three bytes that read as one three-byte character.
+    "cut.txt": Buffer.from([0x61, 0xf0, 0x9f, 0x98, 0x0a]),
+  };
+  for (const [name, bytes] of Object.entries(before)) fs.writeFileSync(path.join(repoRoot, name), bytes);
   const { service, claude } = makeService(repoRoot);
   claude.edit = (root) => {
     fs.writeFileSync(path.join(root, "logo.bin"), Buffer.from([0x89, 0x50, 0x00, 0x02, 0x03]));
     fs.writeFileSync(path.join(root, "latin1.txt"), "cafe\n", "utf8");
+    fs.writeFileSync(path.join(root, "cut.txt"), "other\n", "utf8");
+    return Object.keys(before);
   };
   const { chatId } = await runTurn(service, "touch binaries");
   const turnId = lastAssistant(service, chatId).turnChanges.id;
   const view = service.getTurnDiff({ chatId, turnId });
   const logo = view.files.find((f) => f.path === "logo.bin");
   assert.equal(logo.binary, true);
-  assert.equal(logo.revertable, false);
-  assert.match(logo.blockedReason, /Binary/);
-  assert.match(view.files.find((f) => f.path === "latin1.txt").blockedReason, /not UTF-8/);
-  assert.throws(() => service.revertTurn({ chatId, turnId }), /Nothing was reverted/);
+  assert.equal(service.revertTurn({ chatId, turnId }).reverted.length, 3);
+  for (const [name, bytes] of Object.entries(before)) assert.deepEqual(fs.readFileSync(path.join(repoRoot, name)), bytes, name);
+
+  // An older Cortex reads the same record and refuses these.
+  const saved = JSON.parse(fs.readFileSync(path.join(projectDataDir(repoRoot, "chats"), "turns", chatId, `${turnId}.json`), "utf8"));
+  assert.ok(saved.files.every((file) => file.revertable === false && file.restoreText === null && file.unrevertableReason));
 });
 
 test("deleting a chat removes its turn records", async () => {
@@ -235,7 +253,7 @@ test("deleting a chat removes its turn records", async () => {
   const { service, claude } = makeService(repoRoot);
   claude.edit = standardEdit;
   const { chatId } = await runTurn(service, "edit things");
-  const dir = path.join(repoRoot, ".cortex", "chats", "turns", chatId);
+  const dir = path.join(projectDataDir(repoRoot, "chats"), "turns", chatId);
   assert.ok(fs.existsSync(dir));
   service.deleteChat(chatId);
   assert.ok(!fs.existsSync(dir));
