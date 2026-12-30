@@ -1,0 +1,143 @@
+/* The strip above the composer during a voice call. */
+.voice-bar {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  /* Same column as the composer box below it. */
+  width: min(920px, calc(100% - 48px));
+  margin: 0 auto 10px;
+  padding: 8px 10px 8px 16px;
+  border: 1px solid var(--border-strong);
+  border-radius: 14px;
+  background: var(--surface-raised);
+}
+
+.voice-bar--away {
+  position: fixed;
+  z-index: 50;
+  bottom: 16px;
+  left: 50%;
+  margin: 0;
+  transform: translateX(-50%);
+  width: min(560px, calc(100% - 48px));
+}
+
+.voice-orb {
+  --voice-level: 0;
+  flex: 0 0 auto;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--text-faint);
+}
+
+.voice-bar[data-phase="listening"] .voice-orb,
+.voice-bar[data-phase="hearing"] .voice-orb,
+.voice-bar[data-phase="review"] .voice-orb {
+  background: var(--accent);
+  box-shadow: 0 0 0 calc(var(--voice-level) * 9px) var(--accent-soft);
+  transition: box-shadow 80ms linear;
+}
+
+.voice-bar[data-phase="transcribing"] .voice-orb,
+.voice-bar[data-phase="working"] .voice-orb,
+.voice-bar[data-phase="speaking"] .voice-orb {
+  background: var(--accent);
+  animation: voice-breathe 1.4s ease-in-out infinite;
+}
+
+@keyframes voice-breathe {
+  50% { opacity: 0.35; }
+}
+
+.voice-text {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.voice-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.voice-detail {
+  margin-top: 2px;
+  max-height: 4.5em;
+  overflow-y: auto;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+.voice-mode {
+  margin-left: 8px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.voice-next {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+  font-size: 13px;
+  color: var(--text);
+}
+
+.voice-next-why {
+  color: var(--text-muted);
+}
+
+.voice-next .secondary-button,
+.voice-next .ghost-button {
+  min-height: 24px;
+  padding: 0 8px;
+  font-size: 12px;
+}
+
+.voice-actions,
+.composer-actions {
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+  gap: 6px;
+}
+
+.voice-actions .primary-button,
+.voice-actions .secondary-button,
+.voice-actions .ghost-button {
+  min-height: 32px;
+  padding: 0 12px;
+  font-size: 13px;
+}
+
+.composer-mic.is-on {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.voice-end {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border: none;
+  border-radius: 50%;
+  background: #dc2626;
+  color: #fff;
+  cursor: pointer;
+}
+
+.voice-end:hover { background: #b91c1c; }
+
+@media (prefers-reduced-motion: reduce) {
+  .voice-bar .voice-orb { animation: none; transition: none; }
+}
