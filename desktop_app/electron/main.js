@@ -1,17 +1,20 @@
-const { app, BrowserWindow, dialog, ipcMain, shell } = require("electron");
+const { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, Notification, powerSaveBlocker, session, shell, Tray } = require("electron");
 const { fork } = require("node:child_process");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
+const { fileURLToPath } = require("node:url");
 const { spawn } = require("node:child_process");
 const { AppConfigStore } = require("../backend/configStore");
+const { letChildrenStay } = require("../backend/agentJob");
 const { getTailscaleInfo, tailscaleUrl } = require("../backend/tailscale");
-const { autoUpdater } = require("electron-updater");
+const { noticeFor, trayIcon } = require("./away");
+const { ICON_FILE, beCortex } = require("./identity");
+const { createClose, installUpdate, closeWithWindows } = require("./closing");
 
 // ── auto-updater setup ────────────────────────────────────────────────────────
-autoUpdater.autoDownload = false;
-autoUpdater.autoInstallOnAppQuit = true;
-
+// Loaded on first use: it takes longer to load than everything else here.
+let _autoUpdater = null;
 let _updateStatus = { state: "idle", version: null, error: null };
 
 function _setUpdateStatus(state, version = null, error = null) {
@@ -19,12 +22,20 @@ function _setUpdateStatus(state, version = null, error = null) {
   mainWindow?.webContents?.send("update:status", _updateStatus);
 }
 
-autoUpdater.on("checking-for-update",    () => _setUpdateStatus("checking"));
-autoUpdater.on("update-not-available",   () => _setUpdateStatus("up-to-date"));
-autoUpdater.on("update-available",       (info) => _setUpdateStatus("available", info.version));
-autoUpdater.on("download-progress",      (p) => _setUpdateStatus("downloading", String(Math.round(p.percent)) + "%"));
-autoUpdater.on("update-downloaded",      (info) => _setUpdateStatus("ready", info.version));
-autoUpdater.on("error",                  (err) => _setUpdateStatus("error", null, String(err.message || err)));
+function updater() {
+  if (_autoUpdater) return _autoUpdater;
+  const { autoUpdater } = require("electron-updater");
+  _autoUpdater = autoUpdater;
+  autoUpdater.autoDownload = false;
+  autoUpdater.autoInstallOnAppQuit = true;
+  autoUpdater.on("checking-for-update",    () => _setUpdateStatus("checking"));
+  autoUpdater.on("update-not-available",   () => _setUpdateStatus("up-to-date"));
+  autoUpdater.on("update-available",       (info) => _setUpdateStatus("available", info.version));
+  autoUpdater.on("download-progress",      (p) => _setUpdateStatus("downloading", String(Math.round(p.percent)) + "%"));
+  autoUpdater.on("update-downloaded",      (info) => _setUpdateStatus("ready", info.version));
+  autoUpdater.on("error",                  (err) => _setUpdateStatus("error", null, String(err.message || err)));
+  return autoUpdater;
+}
 
 // ── Backend worker (child_process.fork) ──────────────────────────────────────
 // The HTTP backend runs in its own Node process (Electron runs the fork with
@@ -55,10 +66,15 @@ function spawnWorker() {
     _worker.kill();
     _worker = null;
   }
-  _worker = fork(path.join(__dirname, "backend-worker.js"), [], {
+  const worker = fork(path.join(__dirname, "backend-worker.js"), [], {
     stdio: "inherit",
   });
+  _worker = worker;
   _worker.on("message", (msg) => {
+    if (msg.event) {
+      onBackendEvent(msg);
+      return;
+    }
     const pending = _pending.get(msg.id);
     if (pending) {
       clearTimeout(pending.timer);
@@ -69,6 +85,7 @@ function spawnWorker() {
   });
   _worker.on("exit", (code) => {
     logDesktopLaunch("backend.worker.exit", { code });
+    if (_worker !== worker) return; // ended by us
     _worker = null;
     // Clear all pending requests
     for (const [id, { reject, timer }] of _pending) {
@@ -76,10 +93,134 @@ function spawnWorker() {
       reject(new Error("Backend worker exited unexpectedly"));
       _pending.delete(id);
     }
+    agentsRunning = 0;
+    keepAwake(false);
+    [...approvalNotices.keys()].forEach(closeApprovalNotice);
+    // During the start and while closing, whoever waits for it says so.
+    if (!backendUrl || quitting) return;
+    const before = backendUrl;
+    backendUrl = null;
+    backendStarting = offerNewBackend(before);
   });
 }
 
+// Without its backend the window looks alive, but nothing in it works.
+async function offerNewBackend(before, problem = "") {
+  // Behind the icon by the clock nobody would know what stopped.
+  if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.isVisible()) showWindow();
+  const { response } = await dialog.showMessageBox({
+    type: "error",
+    title: "Cortex",
+    message: problem ? "Cortex could not start its background part again" : "The background part of Cortex has stopped",
+    detail: `${problem ? `${problem}\n\n` : ""}Nothing you send or click in Cortex works until it runs again. Agents that were working have lost Cortex; `
+      + "their last replies may be cut short, and the audit trail will say which runs were cut off. Text you have typed stays.",
+    buttons: ["Start it again", "Close Cortex"],
+    defaultId: 0,
+    cancelId: 0,
+    noLink: true,
+  });
+  if (quitting) return;
+  if (response === 1) {
+    app.quit();
+    return;
+  }
+  try {
+    // The same port, so that the window and phones find it where it was.
+    await startBackend(backendPort);
+    if (backendUrl !== before) mainWindow?.webContents.reload();
+  } catch (error) {
+    await offerNewBackend(before, String(error?.message || error));
+  }
+}
+
+// ── What the agents are doing, as the backend reports it ─────────────────────
+let quitting = false;
+let agentsRunning = 0;
+let awakeId = null;
+
+function showWindow() {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
+  tray.remove();
+}
+
+const tray = trayIcon({
+  Tray, Menu, open: showWindow, quit: () => app.quit(),
+  loadPicture: async () => nativeImage.createFromPath(ICON_FILE),
+});
+let toldAboutTray = false;
+
+// Closing the window with "Keep running" on: the agents and a linked phone go
+// on, but nothing listens to the microphone without a window that says so.
+async function closeToTray() {
+  try {
+    await tray.add();
+  } catch (error) {
+    logDesktopLaunch("tray.error", { message: String(error?.message || error) });
+    app.quit();
+    return;
+  }
+  if (quitting) return;
+  mainWindow.webContents.send("desktop:to-tray");
+  mainWindow.hide();
+  // Windows may tuck a new icon away, so say once where Cortex went.
+  if (toldAboutTray || !Notification.isSupported()) return;
+  toldAboutTray = true;
+  const notice = new Notification({ title: "Cortex is still running", body: "Open or quit it from its icon by the clock." });
+  notice.on("click", showWindow);
+  notice.show();
+}
+
+// The PC stays awake only while an agent works. The screen may still turn off.
+function keepAwake(wanted) {
+  if (wanted && awakeId === null) awakeId = powerSaveBlocker.start("prevent-app-suspension");
+  else if (!wanted && awakeId !== null) {
+    powerSaveBlocker.stop(awakeId);
+    awakeId = null;
+  }
+}
+
+// Notices of approvals that still wait: one that was answered or taken back
+// must not stay in the corner of the screen.
+const approvalNotices = new Map();
+
+function closeApprovalNotice(id) {
+  approvalNotices.get(id)?.close();
+  approvalNotices.delete(id);
+}
+
+function onBackendEvent(msg) {
+  if (msg.event === "approval-settled") {
+    closeApprovalNotice(msg.approvalId);
+    return;
+  }
+  if (msg.event === "left-running") {
+    letChildrenStay(_worker);
+    return;
+  }
+  if (msg.event === "activity") {
+    agentsRunning = msg.running;
+    keepAwake(msg.running > 0);
+    return;
+  }
+  if (quitting || !mainWindow || mainWindow.isDestroyed() || !Notification.isSupported()) return;
+  const wanted = noticeFor(msg, mainWindow, AppConfigStore.load());
+  if (!wanted) return;
+  const notice = new Notification(wanted);
+  notice.on("click", () => {
+    showWindow();
+    mainWindow?.webContents.send("desktop:open-chat", { chatId: msg.chatId, repoRoot: msg.repoRoot });
+  });
+  notice.show();
+  if (msg.event !== "approval") return;
+  approvalNotices.set(msg.approvalId, notice); // also keeps it from being cleaned up
+  mainWindow.flashFrame(true);
+}
+
 let backendUrl = null;
+let backendStarting = null; // settles when the backend answers
 let mainWindow = null;
 let backendPort = 8765;
 let remoteAccessEnabled = false;
@@ -167,15 +308,13 @@ async function getTailscaleBackendUrl(port) {
   return tailscaleUrl(await getTailscaleInfo(), port) || getNetworkUrl(port, true);
 }
 
-async function startBackend() {
+async function startBackend(port = 8765) {
   remoteAccessEnabled = loadRemoteAccessPreference();
   const host = remoteAccessEnabled ? "0.0.0.0" : "127.0.0.1";
-
   spawnWorker();
-  const result = await workerSend("start", { host, port: 8765 });
+  const result = await workerSend("start", { host, port });
   backendPort = Number(new URL(result.url).port || 8765);
   backendUrl = `http://127.0.0.1:${backendPort}`;
-
   // Auto-connect Cortex relay if credentials are saved
   const config = AppConfigStore.load();
   if (config.cortexToken) {
@@ -208,6 +347,30 @@ async function stopBackend() {
   }
   backendUrl = null;
   backendPort = 0;
+}
+
+// Every way out goes through here, once: it stops the agents and lets them save
+// what they did, for at most 9 s.
+let closing = false;
+let closed = false;
+const closeOnce = createClose({
+  begin: () => {
+    quitting = true;
+    closing = true;
+    tray.remove();
+    // Ends a voice call; when Windows signs out the window is still there.
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("desktop:to-tray");
+  },
+  shutdown: () => workerSend("shutdown"),
+  stop: stopBackend,
+});
+const closeAgents = () => closeOnce().then(() => { closed = true; });
+
+function closeCortex() {
+  const done = closeAgents();
+  // Gone, not hidden: a voice call would go on in a hidden window.
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.destroy();
+  return done;
 }
 
 async function restartBackend() {
@@ -314,14 +477,85 @@ function launchDetached(command, args, cwd) {
   });
 }
 
+// Electron grants every web permission unless told otherwise. The interface
+// needs the microphone (voice calls) and the clipboard, and nothing else.
+const ALLOWED_PERMISSIONS = new Set(["clipboard-read", "clipboard-sanitized-write"]);
+
+function isAppUrl(url) {
+  const entry = resolveRendererEntry();
+  if (entry.kind === "file") return String(url || "").startsWith("file:");
+  try {
+    return new URL(url).origin === new URL(entry.value).origin;
+  } catch {
+    return false;
+  }
+}
+
+function restrictPermissions(target) {
+  target.setPermissionRequestHandler((_contents, permission, callback, details) => {
+    const audioOnly = permission === "media" && (details.mediaTypes || []).every((type) => type === "audio");
+    callback(isAppUrl(details.requestingUrl) && (audioOnly || ALLOWED_PERMISSIONS.has(permission)));
+  });
+  target.setPermissionCheckHandler((_contents, permission, origin, details) => {
+    const audioOnly = permission === "media" && details.mediaType !== "video";
+    return isAppUrl(details.requestingUrl || origin) && (audioOnly || ALLOWED_PERMISSIONS.has(permission));
+  });
+}
+
+function isAppPage(url) {
+  const entry = resolveRendererEntry();
+  if (entry.kind !== "file") return isAppUrl(url);
+  try {
+    return path.relative(fileURLToPath(new URL(url)), entry.value) === "";
+  } catch {
+    return false;
+  }
+}
+
+// The window can open files, start editors and use the backend without a
+// token, so it never shows another page: a link in a chat opens in the
+// browser, and a file or link dropped on the window does nothing.
+function keepToOwnPage(contents) {
+  contents.setWindowOpenHandler(({ url }) => {
+    if (/^(https?|mailto):/i.test(url)) void shell.openExternal(url).catch(() => {});
+    return { action: "deny" };
+  });
+  contents.on("will-navigate", (event, url) => {
+    if (!isAppPage(url)) event.preventDefault();
+  });
+}
+
+const WINDOW_COLORS = { light: "#ffffff", dark: "#141414" };
+
+function windowThemeFile() {
+  return path.join(app.getPath("userData"), "window-theme");
+}
+
+function loadWindowTheme() {
+  try {
+    return fs.readFileSync(windowThemeFile(), "utf8") === "dark" ? "dark" : "light";
+  } catch {
+    return "light";
+  }
+}
+
+function saveWindowTheme(theme) {
+  if (theme === loadWindowTheme()) return;
+  try {
+    fs.writeFileSync(windowThemeFile(), theme, "utf8");
+  } catch { /* only a colour */ }
+}
+
 function createWindow() {
+  restrictPermissions(session.defaultSession);
   mainWindow = new BrowserWindow({
     width: 1400,
     height: 900,
     minWidth: 1100,
     minHeight: 700,
-    backgroundColor: "#0b1016",
+    backgroundColor: WINDOW_COLORS[loadWindowTheme()],
     autoHideMenuBar: true,
+    icon: ICON_FILE,
     webPreferences: {
       preload: path.join(__dirname, "preload.js"),
       contextIsolation: true,
@@ -329,6 +563,9 @@ function createWindow() {
       sandbox: true,
     },
   });
+  closeWithWindows(mainWindow, { isWorking: () => agentsRunning > 0, close: closeAgents, app });
+
+  keepToOwnPage(mainWindow.webContents);
 
   const entry = resolveRendererEntry();
   if (entry.kind === "url") {
@@ -337,23 +574,42 @@ function createWindow() {
     mainWindow.loadFile(entry.value);
   }
 
-  mainWindow.webContents.on("did-fail-load", (_event, errorCode, errorDescription) => {
+  mainWindow.webContents.on("did-fail-load", (_event, errorCode, errorDescription, _url, isMainFrame) => {
+    // -3 is a load that a newer one replaced: a reload during the start.
+    if (errorCode === -3 || !isMainFrame) return;
     dialog.showErrorBox("Cortex — Load Error", `Renderer failed to load (${errorCode}):\n${errorDescription}`);
   });
   attachWindowDiagnostics(mainWindow);
+  mainWindow.on("close", (event) => {
+    if (quitting || !AppConfigStore.load().keepInTray) return;
+    event.preventDefault();
+    void closeToTray();
+  });
 }
 
 if (ipcMain) {
-  ipcMain.handle("desktop:get-config", () => desktopConfigPayload());
+  // The window opens before the backend is up, so the first call waits for it.
+  ipcMain.handle("desktop:get-config", async () => {
+    await backendStarting;
+    return desktopConfigPayload();
+  });
+
+  // The colour the next window opens with, before the page has drawn.
+  ipcMain.on("desktop:theme", (_event, theme) => saveWindowTheme(theme === "dark" ? "dark" : "light"));
 
   ipcMain.handle("desktop:set-remote-access", async (_event, payload) => {
     const enabled = Boolean(payload?.enabled);
+    // What the backend runs with now. The settings file can't tell: the window
+    // has already saved the new value there.
+    const before = remoteAccessEnabled;
     saveRemoteAccessPreference(enabled);
+    if (enabled === before) return desktopConfigPayload();
     try {
       return await restartBackend();
     } catch (error) {
-      saveRemoteAccessPreference(!enabled);
-      await restartBackend();
+      saveRemoteAccessPreference(before);
+      remoteAccessEnabled = before;
+      await restartBackend().catch(() => {});
       throw error;
     }
   });
@@ -440,6 +696,10 @@ if (ipcMain) {
     return { ok: true };
   });
 
+  // Windows slow the timers of a covered window to once a second, and people on
+  // a call often look at another one. Full speed only while the call is on.
+  ipcMain.on("desktop:on-call", (_event, on) => mainWindow?.webContents.setBackgroundThrottling(on !== true));
+
   ipcMain.handle("desktop:open-file", async (_event, payload) => {
     const filePath = String(payload?.path || "").trim();
     if (!filePath) {
@@ -460,11 +720,11 @@ if (ipcMain) {
     return { ok: true };
   });
 
-  ipcMain.handle("updater:get-status",    () => ({ ..._updateStatus, currentVersion: app.getVersion() }));
-  ipcMain.handle("updater:check",         async () => { try { await autoUpdater.checkForUpdates(); } catch (err) { _setUpdateStatus("error", null, String(err.message || err)); } return { ..._updateStatus, currentVersion: app.getVersion() }; });
-  ipcMain.handle("updater:download",      () => autoUpdater.downloadUpdate());
-  ipcMain.handle("updater:install",       () => { autoUpdater.quitAndInstall(); });
-  ipcMain.handle("updater:set-feed-url",  (_event, url) => { if (url) autoUpdater.setFeedURL({ url }); return { ok: true }; });
+  ipcMain.handle("updater:get-status",    () => ({ ..._updateStatus, currentVersion: app.getVersion(), packaged: app.isPackaged }));
+  ipcMain.handle("updater:check",         async () => { try { await updater().checkForUpdates(); } catch (err) { _setUpdateStatus("error", null, String(err.message || err)); } return { ..._updateStatus, currentVersion: app.getVersion() }; });
+  ipcMain.handle("updater:download",      () => updater().downloadUpdate());
+  ipcMain.handle("updater:install",       () => installUpdate({ updater: updater(), isReady: () => _updateStatus.state === "ready", close: closeCortex, app }));
+  ipcMain.handle("updater:set-feed-url",  (_event, url) => { if (url) updater().setFeedURL({ url }); return { ok: true }; });
 }
 
 if (app) {
@@ -487,33 +747,63 @@ if (app) {
     logDesktopLaunch("app.child-process-gone", details || {});
   });
 
+  // One Cortex at a time: a second one would work on the same chats, settings
+  // and audit trail. A second start shows the window that is already there.
+  beCortex({ app, shell, Notification, main: __filename });
+  if (!app.requestSingleInstanceLock()) {
+    // `npm start` and `npm run dev` count as the same Cortex.
+    console.log("Cortex is already open; its window is in front now.");
+    app.exit(0);
+    return;
+  }
+  let startAgain = false;
+  app.on("second-instance", () => {
+    if (!quitting) showWindow();
+    // Started again while the agents of the last session are being stopped.
+    else if (!startAgain) {
+      startAgain = true;
+      app.relaunch();
+    }
+  });
+
+  // Side by side with Electron's own start, which takes as long.
+  backendStarting = startBackend();
+  backendStarting.catch(() => {}); // reported below
+
   app.whenReady().then(async () => {
+    createWindow();
     try {
-      await startBackend();
+      await backendStarting;
     } catch (err) {
       dialog.showErrorBox("Cortex — Startup Error", `Backend failed to start:\n\n${err?.message || err}`);
       app.quit();
       return;
     }
-    createWindow();
 
     // Check for updates 10s after launch, then every 4 hours
     setTimeout(() => {
-      try { autoUpdater.checkForUpdates().catch(() => {}); } catch {}
+      try { updater().checkForUpdates().catch(() => {}); } catch {}
     }, 10_000);
     setInterval(() => {
-      try { autoUpdater.checkForUpdates().catch(() => {}); } catch {}
+      try { updater().checkForUpdates().catch(() => {}); } catch {}
     }, 4 * 60 * 60 * 1000);
   });
 
   app.on("window-all-closed", () => {
-    if (process.platform !== "darwin") {
+    // While closing, whoever asked for it goes on when the agents have stopped.
+    if (!quitting && process.platform !== "darwin") {
       app.quit();
     }
   });
 
-  app.on("before-quit", () => {
-    void stopBackend();
+  let asked = false;
+  app.on("before-quit", (event) => {
+    quitting = true;
+    tray.remove();
+    if (closed || (!_worker && !closing)) return;
+    event.preventDefault();
+    if (!asked) void closeCortex().then(() => app.quit());
+    asked = true;
   });
 } else {
   // Fallback: start backend standalone without Electron (for local testing)

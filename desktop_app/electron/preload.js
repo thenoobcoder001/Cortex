@@ -6,11 +6,23 @@ const updateStatusListeners = new Map();
 
 contextBridge.exposeInMainWorld("desktopApi", {
   getConfig: () => ipcRenderer.invoke("desktop:get-config"),
+  // Returns a function that stops listening.
+  onOpenChat: (cb) => {
+    const listener = (_event, data) => cb(data);
+    ipcRenderer.on("desktop:open-chat", listener);
+    return () => ipcRenderer.off("desktop:open-chat", listener);
+  },
+  onToTray: (cb) => {
+    ipcRenderer.on("desktop:to-tray", cb);
+    return () => ipcRenderer.off("desktop:to-tray", cb);
+  },
+  setWindowTheme: (theme) => ipcRenderer.send("desktop:theme", theme),
   setRemoteAccess: (enabled) => ipcRenderer.invoke("desktop:set-remote-access", { enabled }),
   pickRepoDirectory: () => ipcRenderer.invoke("desktop:pick-repo"),
   openInEditor: (editor, repoRoot) =>
     ipcRenderer.invoke("desktop:open-in-editor", { editor, repoRoot }),
   openFile: (filePath) => ipcRenderer.invoke("desktop:open-file", { path: filePath }),
+  onCall: (on) => ipcRenderer.send("desktop:on-call", on),
   cortexStatus: () => ipcRenderer.invoke("cortex:status"),
   cortexRefreshStatus: () => ipcRenderer.invoke("cortex:refresh-status"),
   cortexConnect: (token, deviceId, reconnectSecret) =>
