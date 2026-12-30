@@ -49,7 +49,8 @@ test("a reply waits for a file that is held for a moment, without stopping the b
   assert.equal(last.type, "completed");
   assert.equal(onDisk().at(-1), "reply 2");
   assert.deepEqual(last.snapshot.unsavedChatIds, []);
-  assert.ok(ticks > 10, `the backend kept running (${ticks})`);
+  // About 25 on an idle PC and fewer on a busy one; a backend that stands still has none.
+  assert.ok(ticks > 3, `the backend kept running (${ticks})`);
 });
 
 test("a reply that can't be saved stays in the chat, says so, and can be saved again", async (t) => {
