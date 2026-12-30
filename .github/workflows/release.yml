@@ -56,3 +56,19 @@ jobs:
           EP_DRAFT: "false"
           EP_GH_IGNORE_TIME: "true"
         run: npx electron-builder --publish always --config.publish.releaseType=release
+
+  notes:
+    name: Release notes
+    needs: build
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Take this version's part of RELEASE_NOTES.md
+        run: |
+          awk -v v="## Cortex ${GITHUB_REF_NAME} " 'index($0, v) == 1 {on=1; print; next} on && /^## Cortex v/ {exit} on' RELEASE_NOTES.md | sed '/^---\r*$/d' > notes.md
+          test -s notes.md
+          title=$(head -1 notes.md | sed 's/^## //; s/\r$//')
+          gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "$title" --notes-file notes.md
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
