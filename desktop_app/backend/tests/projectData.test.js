@@ -14,6 +14,7 @@ const { ProjectChatStore } = require("../chatStore");
 const { claudeTurnSettings, tidyProject, writtenSettings } = require("../claudeSettings");
 const { needsPerson } = require("../claudeGate");
 const { deleteProjectData, projectDataDir } = require("../projectData");
+const { folderNumber } = require("../projectMemory");
 const { makeService } = require("./support/sandbox");
 
 function tempProject(t, name = "project") {
@@ -167,4 +168,14 @@ test("Claude may read this project's earlier chats, and nothing else there", (t)
   const { allow, ask, deny } = claudeTurnSettings(repoRoot).permissions;
   assert.deepEqual(allow, [`Read(${process.platform === "win32" ? "" : "/"}${projectDataDir(repoRoot, "chats").replace(/\\/g, "/")}/**)`]);
   assert.ok(ask.includes("Bash(rm -rf *)") && deny.includes("Bash(rm -rf /)"));
+});
+
+test("a folder is not taken for a deleted one that had its number", () => {
+  const folder = { dev: 1n, ino: 42n, birthtimeNs: 1000n };
+  const later = { ...folder, birthtimeNs: 2000n };
+  assert.notEqual(folderNumber(folder, false), folderNumber(later, false), "Linux gives numbers out again");
+  assert.equal(folderNumber(folder, false), folderNumber({ ...folder, dev: 7n }, false), "the disk can get another number with a restart");
+  assert.equal(folderNumber({ ...folder, birthtimeNs: 0n }, false), "1-42", "a disk that doesn't know when");
+  assert.equal(folderNumber(folder, true), "1-42", "on Windows as in earlier versions, so chats are found");
+  assert.equal(folderNumber({ dev: 1n, ino: 0n, birthtimeNs: 5n }, false), "");
 });

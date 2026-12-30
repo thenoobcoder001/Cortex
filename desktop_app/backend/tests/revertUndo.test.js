@@ -195,7 +195,7 @@ function forged(t, files) {
 }
 
 test("a record that points out of the project, into .git or into .cortex is refused by name", (t) => {
-  const names = ["../outside/new.txt", "..\\outside\\new.txt", "src/../../outside/new.txt", ".git/hooks/pre-commit", ".GIT/config", "sub/.git/config", ".cortex/audit/audit.jsonl", ...(process.platform === "win32" ? ["C:/outside.txt", ".git./config", ".git /config", "a.txt:stream"] : ["/etc/outside.txt"])];
+  const names = ["../outside/new.txt", "src/../../outside/new.txt", ".git/hooks/pre-commit", ".GIT/config", "sub/.git/config", ".cortex/audit/audit.jsonl", ...(process.platform === "win32" ? ["..\\outside\\new.txt", "C:/outside.txt", ".git./config", ".git /config", "a.txt:stream"] : ["/etc/outside.txt"])];
   const { root, repoRoot, service, save, request } = forged(t, []);
   for (const name of names) {
     save([{ path: "src/app.js", action: "deleted" }, { path: name, action: "deleted" }]);

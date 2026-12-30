@@ -321,6 +321,8 @@ function commandReads(words, isInside, places) {
 
 function powershellReads(line, where) {
   // PowerShell has rules of its own; only one plain command passes.
+  // It takes "\\" and drives for paths on every system, Node only on Windows.
+  if (!WINDOWS && /\\|(?:^|[\s,:])[a-z]:/i.test(line)) return false;
   if (!/^[\w .:\\/,*-]+$/.test(line)) return false;
   const [name, ...args] = line.trim().split(/ +/);
   if (!POWERSHELL_READERS.has(name.toLowerCase()) || !insideProject(".", where)) return false;

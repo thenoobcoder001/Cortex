@@ -22,13 +22,21 @@ function memoryDir() {
   return path.join(platform.getAppDataDir(), "known");
 }
 
+// The disk's own name for a folder. Windows never gives a folder's number out
+// again. Linux does as soon as the folder is deleted, so the time it was made
+// counts too; the number of the disk itself can change there and on macOS with
+// a restart, and is only used where the disk doesn't know that time.
+function folderNumber({ dev, ino, birthtimeNs }, isWin = platform.isWin) {
+  if (!ino) return "";
+  return isWin || !birthtimeNs ? `${dev}-${ino}` : `${ino}-${birthtimeNs}`;
+}
+
 function identify(repoRoot) {
   let real = path.resolve(repoRoot);
   let folder = "";
   try {
     real = fs.realpathSync.native(real);
-    const { dev, ino } = fs.statSync(real, { bigint: true });
-    if (ino) folder = `${dev}-${ino}`;
+    folder = folderNumber(fs.statSync(real, { bigint: true }));
   } catch { /* the folder is gone: by its path alone */ }
   const id = platform.isWin ? real.toLowerCase() : real;
   return { path: real, folder, key: crypto.createHash("sha256").update(id).digest("hex").slice(0, 24) };
@@ -95,4 +103,4 @@ function remember(repoRoot, kind, data) {
   }
 }
 
-module.exports = { identify, memoryDir, recall, remember };
+module.exports = { folderNumber, identify, memoryDir, recall, remember };
