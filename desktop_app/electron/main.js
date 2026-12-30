@@ -10,6 +10,7 @@ const { letChildrenStay } = require("../backend/agentJob");
 const { getTailscaleInfo, tailscaleUrl } = require("../backend/tailscale");
 const { noticeFor, trayIcon } = require("./away");
 const { ICON_FILE, beCortex } = require("./identity");
+const { leaveProgramFolder } = require("./startFolder");
 const { createClose, installUpdate, closeWithWindows } = require("./closing");
 
 // ── auto-updater setup ────────────────────────────────────────────────────────
@@ -756,6 +757,7 @@ if (app) {
     app.exit(0);
     return;
   }
+  leaveProgramFolder({ app });
   let startAgain = false;
   app.on("second-instance", () => {
     if (!quitting) showWindow();
