@@ -1,6 +1,6 @@
 {
   "name": "cortex",
-  "version": "0.0.9",
+  "version": "0.1.0",
   "private": true,
   "author": {
     "name": "CHIRAG",
@@ -23,13 +23,21 @@
   "build": {
     "appId": "com.chirag.cortex",
     "productName": "Cortex",
-    "icon": "build/icon.png",
+    "icon": "electron/icon.png",
     "files": [
       "backend/**/*",
       "!backend/**/*.test.js",
+      "!backend/tests/**",
       "electron/**/*",
       "web/dist/**/*",
+      "!node_modules/onnxruntime-web/{docs,types,lib}/**",
+      "!node_modules/onnxruntime-web/dist/*.{jsep,jspi,asyncify}.*",
+      "!node_modules/onnxruntime-web/dist/*.map",
       "package.json"
+    ],
+    "extraFiles": [
+      "THIRD_PARTY_NOTICES.md",
+      "licenses/**"
     ],
     "publish": {
       "provider": "github",
@@ -49,7 +57,10 @@
         "zip"
       ],
       "artifactName": "Cortex-Mac-${version}-${arch}.${ext}",
-      "category": "public.app-category.developer-tools"
+      "category": "public.app-category.developer-tools",
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "Cortex uses the microphone for voice calls with your coding agents."
+      }
     },
     "linux": {
       "target": [
@@ -62,7 +73,11 @@
     },
     "asarUnpack": [
       "backend/approvalMcpServer.js",
-      "backend/agyApprovalHook.js"
+      "backend/agyApprovalHook.js",
+      "node_modules/@transcribe-cpp/**",
+      "node_modules/koffi/**",
+      "node_modules/@koromix/**",
+      "node_modules/onnxruntime-web/**"
     ],
     "npmRebuild": false
   },
@@ -70,14 +85,18 @@
     "@xterm/addon-fit": "^0.11.0",
     "@xterm/xterm": "^6.0.0",
     "electron-updater": "^6.8.11",
+    "koffi": "^3.5.1",
     "lucide-react": "1.67.0",
     "node-pty": "^1.1.0",
     "nodemailer": "^10.3.1",
+    "onnxruntime-web": "^1.31.1",
+    "phonemizer": "^1.2.1",
     "qrcode-generator": "^2.0.4",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-markdown": "^10.1.0",
-    "remark-gfm": "^4.0.1"
+    "remark-gfm": "^4.0.1",
+    "transcribe-cpp": "^0.6.0"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",

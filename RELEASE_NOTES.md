@@ -1,3 +1,52 @@
+## Cortex v0.1.0 — Voice Calls, Approvals You Can Trust, and Clean Projects
+
+The biggest Cortex release so far. You can now talk to your coding agents and hear them answer, risky steps wait for you, and Cortex leaves nothing behind in your projects.
+
+> ⚠️ **Windows SmartScreen warning:** Windows may block the installer on first run. Click **"More info" → "Run anyway"**. This happens because the installer is not code signed yet.
+
+### Talk to your agents
+- **Voice calls:** press the phone in the message box, say what you want, and the agent does it and tells you the result. You can interrupt, say "stop", or ask it to explain more
+- **Runs on your PC:** listening and speaking both work locally, so no audio is uploaded. The models are one-time downloads in Settings → Voice, English only
+- **Natural voices:** four voices, with a Full version for the best sound and a Light one that starts sooner
+- **Dictation:** speak instead of typing, and send when you are ready
+- **By voice or by click:** switch chats, projects, models and effort levels by voice. Approvals are never given by voice; they stay a click
+
+### You stay in control
+- **Permission modes:** Read-only, Supervised, Auto-accept edits and Full access, for each chat
+- **Approval cards** show the real command and why Cortex asks. Claude now asks Cortex before every tool call
+- **Always blocked:** commands that would wipe a drive or your home folder, in Claude and Codex, whatever the mode
+- **Audit trail:** a tamper-evident record of commands, edits and web requests, with search and a check for missing entries
+- **Diffs and revert:** see what each turn changed, take it back, and undo that too
+
+### Your agents
+- **Claude, Codex, Antigravity and Hermes.** Antigravity is back, and the Groq and Gemini API providers are gone
+- Current models, with effort levels from low to max
+- Agents know your project notes and recent chats, and switching agent keeps the conversation
+
+### Cleaner projects
+- **Nothing in your folders:** chats, plans and the audit trail moved from your projects to Cortex's own folder. Existing ones are moved the first time you open a project
+- Import projects from T3 Code and Claude Code
+
+### Better to live with
+- New sidebar with search, settled chats, and Settings and Update at the bottom
+- Command palette (Ctrl+K), a real terminal under the chat, and a light theme by default
+- Agents keep working when you close the window, and Cortex tells you when they are done
+- Cortex opens in the chat you left, keeps unsent text, and protects chats from damaged files and crashes
+
+### Good to know
+- Built and tested mainly on Windows. Voice is new on macOS and Linux and has had little testing there
+- New chats start in Full access, where only risky steps ask. Pick Supervised to approve every command and change
+- Hermes has no approval cards and always runs with full access, and Antigravity doesn't ask in Full access
+- After updating, chats are in the new place, so version 0.0.9 no longer shows them
+
+**Downloads:**
+- Windows installer — `Cortex-Setup-0.1.0.exe`
+- macOS (Apple Silicon) — `Cortex-Mac-0.1.0-arm64.dmg`
+- Linux AppImage — `Cortex-Linux-0.1.0-x86_64.AppImage`
+- Linux Debian package — `Cortex-Linux-0.1.0-amd64.deb`
+
+---
+
 ## Cortex v0.0.7 — Antigravity Removed, CI Fixes, Landing Page
 
 > ⚠️ **Windows SmartScreen warning:** Windows may block the installer on first run. Click **"More info" → "Run anyway"** — the app is safe to run. This happens because the installer is not yet code signed.
