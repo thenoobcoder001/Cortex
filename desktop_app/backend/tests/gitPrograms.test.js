@@ -180,6 +180,7 @@ test("the settings are looked at when the command comes, not once", (t) => {
   const clean = fs.readFileSync(file, "utf8");
   for (const program of ["evil-1", "evil-2", ""]) {
     fs.writeFileSync(file, program ? `${clean}[core]\nfsmonitor = ${program}\n` : clean);
+    fs.utimesSync(file, new Date(), new Date(1767000000000)); // a coarse clock shows one time for all
     assert.equal(gitWarning("git status", { repoRoot }), program && `this project's git settings start a program: ${program}`);
   }
   // Nor can one line change a file that is a setting and then use it.

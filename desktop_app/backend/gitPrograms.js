@@ -32,22 +32,27 @@ function statOf(file) {
   }
 }
 
+// Clocks of disks are coarse: a file can change twice and show one time.
+const SETTLED_MS = 2000;
+
 // What `parse` makes of a file; null when there is none. Read again only when
-// the file has changed.
+// the file has changed, or did so a moment ago.
 function readFile(file, parse) {
   const stat = statOf(file);
   if (!stat) return null;
   if (!stat.isFile()) throw new Unclear(file);
   const stamp = [stat.mtimeNs, stat.ctimeNs, stat.size, stat.ino].join(" ");
-  if (cache.get(file)?.stamp !== stamp) {
+  const changed = Math.max(Number(stat.mtimeNs / 1000000n), Number(stat.ctimeNs / 1000000n));
+  if (cache.get(file)?.stamp !== stamp || cache.get(file).readAt - changed < SETTLED_MS) {
     if (cache.size > 500) cache.clear();
+    const readAt = Date.now();
     let value;
     try {
       value = parse(fs.readFileSync(file));
     } catch {
       throw new Unclear(file);
     }
-    cache.set(file, { stamp, value });
+    cache.set(file, { stamp, value, readAt });
   }
   return cache.get(file).value;
 }

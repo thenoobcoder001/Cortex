@@ -9,7 +9,8 @@ const { needsPerson } = require("../claudeGate");
 const { onlyReads } = require("../readCommands");
 
 const windows = process.platform === "win32";
-const top = fs.mkdtempSync(path.join(os.tmpdir(), "cortex-read-"));
+// The full name: "~" in a short one (RUNNER~1) always asks.
+const top = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "cortex-read-")));
 const repoRoot = path.join(top, "project");
 fs.mkdirSync(path.join(repoRoot, "src", "lib"), { recursive: true });
 fs.mkdirSync(path.join(top, "other"));
