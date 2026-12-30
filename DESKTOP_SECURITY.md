@@ -6,6 +6,48 @@ Context: The mobile app connects to this backend — directly over LAN/Tailscale
 tunnelled through the Cortex relay. Either path gives the mobile full access to every  
 API endpoint, including ones that can write files and run terminal commands.
 
+> **Update (2026-12):** the Groq and Gemini API providers were removed, and with them
+> `backend/toolExecutor.js`. Wherever this document describes its path checks,
+> read-only mode or command blocklist, that applies to earlier versions only. The
+> remaining agents (Claude, Codex, Antigravity, Hermes) use their own tools. Cortex
+> controls them through permission modes and approval cards; Hermes has neither and
+> always runs with full access.
+>
+> **Full access** is not limited to the project folder: agents may work in any folder and
+> use the internet, and Codex runs without its sandbox. For Claude and Codex, recursive
+> deletes, force pushes, publishing and uploads still ask, and wiping a drive or the home
+> folder is blocked. Antigravity's Full access has no such check.
+>
+> **Claude** asks Cortex before every tool call, ahead of its own rules and of any hook in
+> the project (`claudeGate.js`). In Supervised, Accept edits and Read-only, "allow" rules in
+> a project's `.claude` files do not count; those in your own `~/.claude/settings.json` do.
+> In those three modes reading runs without a card only inside the project, whether through
+> a command (`readCommands.js` lists what is known to only read) or through Claude's own
+> Read, Grep and Glob; reading anywhere else asks, and Read-only refuses it. Files inside the
+> project are read without a card, `.env` too. Full access reads anywhere.
+>
+> A project's own git settings (`.git/config`, files it includes, submodules, a hook) can name
+> programs that git starts even for `git status`. In those three modes such a command asks and
+> the card names the program; Read-only refuses it (`gitPrograms.js`). Your own git settings
+> and Git LFS do not count. Full access, Codex and Antigravity have no such check.
+>
+> **Accept edits** asks before an agent changes files that decide what runs or what an agent
+> is told (`.git`, `.claude`, `CLAUDE.md`, `AGENTS.md` and the like), and in folders that the
+> turn's changes and Revert leave out (`node_modules`, `out`, `.venv`, `__pycache__`).
+>
+> **Changing the mode while an agent works:** a stricter mode counts for Claude's next tool
+> call. Codex and Antigravity have no such check before every tool, so there it holds for
+> what they ask about, and fully from the next message. A looser mode waits for the next
+> message. The composer says which is the case.
+>
+> **The audit trail** has every command, edit, MCP tool and web request that Claude, Codex or
+> Antigravity reports, reads outside the project, and what a scan of the project finds after
+> the turn. It has the tool, the file or address and the result, not the contents. What a
+> command does by itself outside the project shows only as that command. Hermes reports no
+> steps, so only the scan covers it.
+> A project's Claude hooks themselves are programs that Claude starts, in every mode, with
+> no card and no entry in the audit trail. Do not work in a project you do not trust.
+
 ---
 
 ## Threat model
@@ -385,6 +427,12 @@ Any caller can send `{ repoRoot: "C:\\" }` and the backend will set its active
 working directory to the root of the C drive. The AI will then operate on every file
 it can see from there.
 
+*Closed 2026-12:* on every route a phone can only name projects saved on the desktop
+(`backend/phoneAccess.js`). It gets no keys, and a model picked on it stays its own.
+It can add a project that lies in the same parent folder as one added on the desktop
+(`backend/phoneFolders.js`): no hidden, system or home folder, no link, and what it
+adds opens nothing further, starts in Supervised and is written to the audit trail.
+
 #### Gap 4 — CLI processes inherit the full environment
 
 The child process spawns inherit `process.env`, which on a developer machine typically
@@ -454,10 +502,14 @@ level by the Claude Code process itself:
 args.push("--add-dir", this.repoRoot);
 ```
 
+> **Changed in 0.1.0:** Cortex writes nothing into a project any more. The rules go to Claude
+> with each start, and the files that older versions wrote are taken out again.
+
 Also added auto-generation of `.claude/settings.json` in `sessionService._ensureClaudeSettings()`.
 Every time `setRepoRoot()` is called, if `.claude/settings.json` does not already exist
 in the project, it is created with:
-- An `allow` list of safe Bash commands (`git *`, `npm *`, `node *`, `tsc *`, etc.)
+- An `allow` list for reading only (`Read`, `Glob`, `Grep`, `LS`). Older versions also allowed
+  `git *`, `npm *`, `node *` and more; Cortex takes those out of the files it wrote
 - A `deny` list of dangerous patterns (`curl *`, `wget *`, `rm -rf *`, `git push --force *`, `npm publish *`)
 
 This is a second layer that works even when Claude Code is invoked outside the backend
@@ -663,6 +715,9 @@ Shell starts in `C:\projects\myapp`. The `cd ..` would move to `C:\projects`.
 `cwd` does **not** stop this — it only sets the starting point, not a wall.
 
 **Layer 2 — `run_terminal_command` blocklist (`toolExecutor.js`)**
+> **Removed (2026-12)** together with the Groq and Gemini API providers, the only
+> ones that used it. What follows describes earlier versions.
+
 Used by Groq and Gemini API providers. Before spawning any shell, the backend scans
 the command string with regex. `cd ..` matches the traversal pattern → **BLOCKED**,
 the command never reaches the OS.
@@ -681,6 +736,9 @@ Code's own process.
 AI: Read("C:\Users\Chirag\.ssh\id_rsa")
 Claude Code: path not inside --add-dir → BLOCKED before OS is touched
 ```
+
+An "allow" rule such as `Read` in the project's settings covers every folder, so this layer
+is not enough by itself: `claudeGate.js` asks for reads outside the project before that.
 
 This does **not** stop a Bash command from using `cd` — that is handled by Layer 4.
 

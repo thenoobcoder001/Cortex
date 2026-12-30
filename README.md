@@ -8,7 +8,7 @@
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-0d1117?style=flat-square&logo=windows&logoColor=white)](https://github.com/thenoobcoder001/Cortex/releases/latest)
 [![License](https://img.shields.io/badge/license-MIT-0d1117?style=flat-square)](LICENSE)
 
-**Claude · Codex · Antigravity · Gemini** — one window, your code, all your AI tools.
+**Claude · Codex · Antigravity · Hermes** — one window, your code, all your AI tools.
 
 **⬇ Download** — [click here](https://thenoobcoder001.github.io/Cortex/) or go to [GitHub Releases](https://github.com/thenoobcoder001/Cortex/releases/latest)
 
@@ -22,7 +22,7 @@
 
 ## What is Cortex?
 
-Cortex is a desktop app that runs AI coding agents — Claude CLI, OpenAI Codex, Antigravity CLI (`agy`), Hermes, Groq, and Gemini API — directly against your local code repositories. No browser tab, no copy-pasting file paths. Open a project folder, pick a model, and start building.
+Cortex is a desktop app that runs AI coding agents — Claude CLI, OpenAI Codex, Antigravity CLI (`agy`), and Hermes — directly against your local code repositories. No browser tab, no copy-pasting file paths. Open a project folder, pick a model, and start building.
 
 > **Think of it as a universal remote control for AI coding assistants.**
 
@@ -48,27 +48,17 @@ Cortex is a desktop app that runs AI coding agents — Claude CLI, OpenAI Codex,
 <tr>
 <td><img src="https://cdn.simpleicons.org/anthropic/D97757" height="14">&nbsp; <b>Claude</b></td>
 <td><code>claude</code> CLI · streaming JSON</td>
-<td>claude-opus-4 &nbsp;·&nbsp; claude-sonnet-4 &nbsp;·&nbsp; claude-haiku-4</td>
+<td>Claude Fable 5.2 &nbsp;·&nbsp; Opus 5.6 &nbsp;·&nbsp; Sonnet 5.6 &nbsp;·&nbsp; Haiku 5.5 &nbsp;·&nbsp; Opus 5.5 &nbsp;·&nbsp; Sonnet 5.5</td>
 </tr>
 <tr>
 <td><img src="https://cdn.simpleicons.org/openai/white" height="14">&nbsp; <b>Codex</b></td>
 <td><code>codex app-server</code> · JSON-RPC</td>
-<td>gpt-5.5 &nbsp;·&nbsp; gpt-5.4 &nbsp;·&nbsp; gpt-5.4-mini &nbsp;·&nbsp; gpt-5.3-codex<br><sub>Each model: Extra High / High / Medium / Low effort</sub></td>
+<td>Live list from Codex — e.g. GPT-6-Luna, GPT-5.6-Luna<br><sub>Each model: Low / Medium / High / Extra High / Max effort</sub></td>
 </tr>
 <tr>
 <td><img src="https://cdn.simpleicons.org/google/4285F4" height="14">&nbsp; <b>Antigravity</b></td>
 <td><code>agy</code> CLI · stream-json (replaces Gemini CLI)</td>
-<td>Live list from <code>agy models</code> — e.g. Gemini 3.8 Flash (High / Medium / Low effort), Claude Sonnet 4.6, Claude Opus 4.6, GPT-OSS 120B<br><sub>Supervised / Auto-accept edits ask through Cortex approval cards</sub></td>
-</tr>
-<tr>
-<td><img src="https://cdn.simpleicons.org/google/34A853" height="14">&nbsp; <b>Gemini API</b></td>
-<td>Direct HTTP · Google AI Studio key</td>
-<td>gemini-2.5-pro &nbsp;·&nbsp; gemini-2.0-flash</td>
-</tr>
-<tr>
-<td><img src="https://cdn.simpleicons.org/groq/F55036" height="14">&nbsp; <b>Groq</b></td>
-<td>Direct HTTP · Groq API key</td>
-<td>llama-3.3-70b &nbsp;·&nbsp; deepseek-r1 &nbsp;·&nbsp; mixtral</td>
+<td>Live list from <code>agy models</code> — e.g. Gemini Neon, Carbon, Helium and Hydrogen, Claude Opus 5.5, Claude Sonnet 5.5, each with effort levels<br><sub>Supervised / Auto-accept edits ask through Cortex approval cards</sub></td>
 </tr>
 </tbody>
 </table>
@@ -82,7 +72,13 @@ Cortex is a desktop app that runs AI coding agents — Claude CLI, OpenAI Codex,
 <td valign="top" width="50%">
 
 ### 🤖 Multi-provider AI
-Run Claude, Codex, Antigravity, Hermes, Gemini, or Groq from a single UI. Switch model or provider mid-project without restarting.
+Run Claude, Codex, Antigravity, or Hermes from a single UI. Switch model or provider mid-project without restarting.
+
+### 🎙️ Voice calls
+Talk to your agent and hear it answer. Listening and speaking run on your PC, so no audio is uploaded. Approvals always stay a click.
+
+### 🛡️ Approvals and audit trail
+Risky commands wait for you, wiping a drive is always blocked, and a tamper-evident trail records what agents did.
 
 ### 📂 Project workspaces
 Pick any folder as a workspace. The AI runs in context of that repo — not a blank sandbox.
@@ -114,14 +110,12 @@ Launch your project directly in VS Code, Visual Studio, Cursor, or File Explorer
 
 ### Codex effort tiers
 
-The Codex model picker uses a 3-level flyout — provider → model → effort:
+The model picker shows one row per model with its effort levels beside it:
 
 ```
 Codex
- ├─ gpt-5.5       Extra High  /  High  /  Medium  /  Low
- ├─ gpt-5.4       Extra High  /  High  /  Medium  /  Low
- ├─ gpt-5.4-mini  Extra High  /  High  /  Medium  /  Low
- └─ gpt-5.3-codex Extra High  /  High  /  Medium  /  Low
+ ├─ GPT-6-Luna    Low  /  Medium  /  High  /  Extra High  /  Max
+ └─ GPT-5.6-Luna  Low  /  Medium  /  High  /  Extra High  /  Max
 ```
 
 ---
@@ -178,7 +172,8 @@ npm run build      # Production Electron package for current platform
 ```
 
 ```bash
-node --test backend/tests/p1Security.test.js   # Run security test suite
+npm test           # All tests
+npm run lint
 ```
 
 ---
@@ -197,8 +192,9 @@ Electron main.js
             ├─ AppConfigStore       — global config (API keys, model, repoRoot)
             ├─ ProjectChatStore     — per-repo chat history
             ├─ RepoFileService      — file snapshots + diffs
-            ├─ ToolExecutor         — file read/write/edit for API-backed models
-            └─ Providers            — Codex · Claude · Agy (Antigravity) · Hermes · GeminiApi · Groq
+            ├─ VoiceEngine          — listening and speaking, on this PC
+            ├─ AuditStore           — hash-chained trail of what agents did
+            └─ Providers            — Codex · Claude · Agy (Antigravity) · Hermes
 
 React renderer  (Vite in dev,  dist/ in prod)
   └─ fetches /api/status, /api/chat/send-stream, /api/config, …
@@ -223,13 +219,16 @@ Cortex relay  (optional)
 
 | What | Location |
 |---|---|
-| Global config | `%LOCALAPPDATA%\gpt-tui\config.json` |
-| Per-repo chats | `<repoRoot>\.gpt-tui\chats\` |
+| Settings | `%LOCALAPPDATA%\cortex\config.json` |
+| Chats, plans and audit trail of each project | `%LOCALAPPDATA%\cortex\projects\` |
+| Speech models | `%LOCALAPPDATA%\cortex\speech\` |
 | Relay audit log | `%LOCALAPPDATA%\cortex\relay-audit.log` |
 
 ---
 
 <div align="center">
+
+Cortex's code is MIT. The installers also contain GPL-3.0 software (eSpeak NG): see [third-party notices](desktop_app/THIRD_PARTY_NOTICES.md).
 
 Made by [noobcoder](https://github.com/thenoobcoder001)
 
