@@ -30,7 +30,7 @@ The biggest Cortex release so far. You can now talk to your coding agents and he
 ### Better to live with
 - New sidebar with search, settled chats, and Settings and Update at the bottom
 - Command palette (Ctrl+K), a real terminal under the chat, and a light theme by default
-- Agents keep working when you close the window, and Cortex tells you when they are done
+- Agents can keep working after you close the window (turn it on in Settings), and Cortex tells you when they are done
 - Cortex opens in the chat you left, keeps unsent text, and protects chats from damaged files and crashes
 
 ### Good to know
