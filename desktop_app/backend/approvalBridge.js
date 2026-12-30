@@ -1,19 +1,20 @@
 "use strict";
 
-// Backend side of the approval bridges that let CLI agents ask the Cortex
-// user before acting:
-//   - Claude CLI: a per-turn MCP config starting approvalMcpServer.js as its
-//     --permission-prompt-tool;
-//   - Antigravity CLI (agy): a per-turn workspace whose PreToolUse hook runs
-//     agyApprovalHook.js.
+// Lets agents that can't be asked on their own pipe ask the Cortex user before
+// acting:
+//   - Antigravity (agy): a per-turn workspace whose PreToolUse hook runs
+//     agyApprovalHook.js;
+//   - a Claude too old for its pipe (claudeLive.js): a per-turn MCP config
+//     starting approvalMcpServer.js as its --permission-prompt-tool.
 // Both POST to /api/approvals/bridge; this file also turns their tool calls
 // into what the approval card shows.
 
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const crypto = require("node:crypto");
 const { buildUnifiedDiff } = require("./fileService");
+const { editableFile } = require("./claudeGate");
+const { CLAUDE_SHELL_TOOLS } = require("./riskyCommands");
 
 // In a packaged build the backend sits inside app.asar; the bridge scripts
 // are unpacked next to it (build.asarUnpack) so a plain Node process can run them.
@@ -33,8 +34,12 @@ const AGY_HOOK_SCRIPT = resolveUnpackedScript("agyApprovalHook.js");
 function claudeToolSummary(toolName, input) {
   const name = String(toolName || "");
   const args = input && typeof input === "object" ? input : {};
-  if (name === "Bash" || name === "PowerShell") {
+  // Monitor can also listen to a web address, which is no command.
+  if (CLAUDE_SHELL_TOOLS.includes(name) && !(name === "Monitor" && args.ws && args.command === undefined)) {
+    // A command that can't be read can't be judged either.
+    const unreadable = typeof args.command !== "string" || !args.command.trim();
     return {
+      ...(unreadable ? { autoDecline: "a command Cortex could not read" } : {}),
       kind: "command",
       toolName: name,
       command: String(args.command || ""),
@@ -75,37 +80,23 @@ function bridgeCommand() {
   return { command: process.execPath, env: { ELECTRON_RUN_AS_NODE: "1" } };
 }
 
-// Writes the one-turn files Claude needs: an --mcp-config for the bridge
-// (when `url`/`token` are given) and a --settings file (when `settings` is
-// given). Returns { configPath, settingsPath, cleanup }; either path is ""
-// when not written.
-function writeClaudeMcpConfig({ url = "", token = "", settings = null } = {}) {
+// Writes the one-turn --mcp-config an older Claude needs to ask Cortex.
+function writeClaudeMcpConfig({ url, token }) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cortex-approvals-"));
-  const suffix = crypto.randomBytes(4).toString("hex");
-  let configPath = "";
-  if (url && token) {
-    const { command, env } = bridgeCommand();
-    const config = {
-      mcpServers: {
-        cortex_approvals: {
-          type: "stdio",
-          command,
-          args: [MCP_SERVER_SCRIPT],
-          env: { ...env, CORTEX_APPROVAL_URL: url, CORTEX_APPROVAL_TOKEN: token },
-        },
+  const { command, env } = bridgeCommand();
+  const configPath = path.join(dir, "mcp.json");
+  fs.writeFileSync(configPath, JSON.stringify({
+    mcpServers: {
+      cortex_approvals: {
+        type: "stdio",
+        command,
+        args: [MCP_SERVER_SCRIPT],
+        env: { ...env, CORTEX_APPROVAL_URL: url, CORTEX_APPROVAL_TOKEN: token },
       },
-    };
-    configPath = path.join(dir, `mcp-${suffix}.json`);
-    fs.writeFileSync(configPath, JSON.stringify(config), { encoding: "utf8", mode: 0o600 });
-  }
-  let settingsPath = "";
-  if (settings) {
-    settingsPath = path.join(dir, `settings-${suffix}.json`);
-    fs.writeFileSync(settingsPath, JSON.stringify(settings), { encoding: "utf8", mode: 0o600 });
-  }
+    },
+  }), { encoding: "utf8", mode: 0o600 });
   return {
     configPath,
-    settingsPath,
     cleanup: () => {
       try {
         fs.rmSync(dir, { recursive: true, force: true });
@@ -142,11 +133,11 @@ function samePathOrInside(parent, candidate) {
   return relative === "" || (!relative.startsWith("..") && !path.isAbsolute(relative));
 }
 
-function agyToolPaths(args) {
+function agyToolPaths(args, folder = "") {
   return AGY_PATH_KEYS
     .map((key) => args[key])
     .filter((value) => typeof value === "string" && value.trim())
-    .map((value) => path.resolve(value));
+    .map((value) => path.resolve(folder, value));
 }
 
 // Whether any string argument points into `dir` (the per-turn hook folder).
@@ -217,7 +208,7 @@ function agyToolSummary(toolName, input, { repoRoot = "", permissionMode = "supe
         detail = "";
       }
     }
-    const insideRepo = Boolean(repoRoot) && paths.length > 0 && paths.every((candidate) => samePathOrInside(repoRoot, candidate));
+    const insideRepo = Boolean(repoRoot) && paths.length > 0 && paths.every((candidate) => editableFile(candidate, { repoRoot }));
     return {
       kind: "file_change",
       toolName: name,
@@ -287,6 +278,9 @@ function writeAgyHookWorkspace({ url, token, repoRoot }) {
     fs.mkdirSync(root, { recursive: true });
   }
   removeStaleHookDirs(root);
+  // Only there while agy works, and never among the person's Git changes.
+  const ignore = path.join(root, ".gitignore");
+  fs.writeFileSync(ignore, "*\n", "utf8");
   const dir = fs.mkdtempSync(path.join(root, "turn-"));
   const agentsDir = path.join(dir, ".agents");
   fs.mkdirSync(agentsDir, { recursive: true });
@@ -321,6 +315,10 @@ function writeAgyHookWorkspace({ url, token, repoRoot }) {
     cleanup: () => {
       try {
         fs.rmSync(dir, { recursive: true, force: true });
+        if (fs.readdirSync(root).some((name) => name !== ".gitignore")) return; // another turn
+        fs.rmSync(ignore, { force: true });
+        fs.rmdirSync(root);
+        if (path.basename(path.dirname(root)) === ".cortex") fs.rmdirSync(path.dirname(root));
       } catch {
         // A leftover folder only holds a token that is already revoked; the
         // next turn removes folders older than an hour.
@@ -330,8 +328,9 @@ function writeAgyHookWorkspace({ url, token, repoRoot }) {
 }
 
 module.exports = {
-  MCP_SERVER_SCRIPT,
+  AGY_EDIT_TOOLS,
   AGY_HOOK_SCRIPT,
+  agyToolPaths,
   claudeToolSummary,
   writeClaudeMcpConfig,
   agyToolSummary,

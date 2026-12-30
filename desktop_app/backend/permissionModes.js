@@ -13,6 +13,8 @@
 
 const PERMISSION_MODES = ["read-only", "supervised", "auto-accept-edits", "full-access"];
 const DEFAULT_PERMISSION_MODE = "full-access";
+// For a chat whose mode is missing, unreadable or not chosen on this PC.
+const UNKNOWN_CHAT_MODE = "supervised";
 
 const PERMISSION_MODE_LABELS = {
   "read-only": "Read-only",
@@ -41,14 +43,20 @@ function legacyToolSafetyMode(mode) {
   return normalizePermissionMode(mode) === "read-only" ? "read" : "write";
 }
 
-// Mode stored on a chat payload or index item (snake_case on disk).
+// The mode written on a chat payload or index item (snake_case on disk), or ""
+// when there is none, or none that exists.
+function savedPermissionMode(payload) {
+  const stored = payload?.permission_mode ?? payload?.permissionMode;
+  if (typeof stored === "string" && isPermissionMode(stored)) return stored;
+  const legacy = String(payload?.tool_safety_mode ?? payload?.toolSafetyMode ?? "").toLowerCase();
+  if (legacy === "read") return "read-only";
+  return legacy === "write" && !stored ? "full-access" : "";
+}
+
+// The same with an answer for every chat. `fallback` is for no chat at all.
 function chatPermissionMode(payload, fallback = DEFAULT_PERMISSION_MODE) {
   if (!payload || typeof payload !== "object") return fallback;
-  const stored = payload.permission_mode ?? payload.permissionMode;
-  if (isPermissionMode(stored)) return stored;
-  const legacy = payload.tool_safety_mode ?? payload.toolSafetyMode;
-  if (legacy) return String(legacy).toLowerCase() === "read" ? "read-only" : "full-access";
-  return fallback;
+  return savedPermissionMode(payload) || UNKNOWN_CHAT_MODE;
 }
 
 // Picks the mode for one request. An explicit permissionMode wins. A legacy
@@ -65,13 +73,40 @@ function resolveRequestPermissionMode({ permissionMode = null, toolSafetyMode = 
   return base;
 }
 
+// Supervised for one turn (spoken requests). Only ever tightens: Read-only
+// stays Read-only.
+function supervisedTurnMode(mode) {
+  return normalizePermissionMode(mode) === "read-only" ? "read-only" : "supervised";
+}
+
+// The stricter of two modes: a mode picked while an agent works can only take
+// permissions away from the turn that runs.
+function stricterMode(a, b) {
+  return PERMISSION_MODES[Math.min(PERMISSION_MODES.indexOf(normalizePermissionMode(a)), PERMISSION_MODES.indexOf(normalizePermissionMode(b)))];
+}
+
+// What the composer says after the mode was changed during a turn.
+//   picked   the mode the menu shows
+//   started  the mode the turn began with
+//   applies  the strictest mode since then
+//   gated    Cortex is asked before each tool, so `applies` holds at once
+function changedModeNote({ picked, started, applies, gated, agent }) {
+  if (!picked || (picked === started && applies === started)) return "";
+  const [pickedLabel, startedLabel, appliesLabel] = [picked, started, applies].map((mode) => PERMISSION_MODE_LABELS[mode]);
+  // A message sent meanwhile joins the running turn.
+  const later = `${pickedLabel} applies from the next message once this turn is over.`;
+  if (!gated) return `${later} Until then ${agent} works on in ${startedLabel}${applies === started ? "" : `, but what it asks about is held to ${appliesLabel}`}.`;
+  if (picked === applies) return `${pickedLabel} applies now. A command that is already running goes on.`;
+  return `${later} Until then ${appliesLabel} applies.`;
+}
+
 function providerFamily(model) {
   const value = String(model || "");
   if (value.startsWith("codex:")) return "codex";
   if (value.startsWith("claude:")) return "claude";
   if (value.startsWith("agy:")) return "agy";
   if (value.startsWith("hermes:")) return "hermes";
-  return "api"; // Groq / Gemini API, which run through toolExecutor
+  return "";
 }
 
 // ── Codex app-server ─────────────────────────────────────────────────────
@@ -88,44 +123,48 @@ function codexPolicy(mode) {
     case "auto-accept-edits":
       return { approvalPolicy: "untrusted", sandbox: "workspace-write" };
     default:
-      // Full access: Codex asks before commands and Cortex answers yes at
-      // once unless the command is risky (riskyCommands.js), which asks.
-      return { approvalPolicy: "untrusted", sandbox: "workspace-write" };
+      // Full access: any folder and the internet. Codex still asks Cortex
+      // before commands, which answers yes at once unless the command is
+      // risky (riskyCommands.js).
+      return { approvalPolicy: "untrusted", sandbox: "danger-full-access" };
   }
 }
 
 // ── Claude CLI ───────────────────────────────────────────────────────────
-const CLAUDE_READ_TOOLS = "Read,Glob,Grep,LS";
 const CLAUDE_ALL_TOOLS = "Bash,Read,Write,Edit,Glob,Grep,LS,WebSearch,WebFetch";
-const CLAUDE_APPROVAL_TOOL = "mcp__cortex_approvals__approve";
+// Claude asks on the pipe it is run over, as with its Agent SDK (claudeLive.js).
+const CLAUDE_APPROVAL_TOOL = "stdio";
+// A Claude too old for that asks a small MCP server (approvalMcpServer.js).
+const CLAUDE_APPROVAL_SERVER_TOOL = "mcp__cortex_approvals__approve";
 
-// `promptTool` is true when the approval bridge (a local MCP server that asks
-// Cortex) is wired up for this turn. Without it nobody can answer a prompt,
-// so anything that would ask is denied instead (--permission-prompts none).
-// `settingsPath` is a per-turn settings file with "ask" rules: in Full access
-// every shell call asks the bridge, which only shows risky ones to the user
+// `promptTool` is true, or the tool to ask, when Cortex answers permission
+// questions for this turn.
+// Without it nobody can, so anything that would ask is denied instead
+// (--permission-prompts none).
+// `settingsPath` is a settings file, or its JSON, with "ask" rules: in Full access
+// every shell call asks Cortex, which only shows risky ones to the user
 // (Claude 2.1 sends ask rules to the prompt tool even when bypassing
 // permissions).
 function claudePermissionArgs(mode, { promptTool = false, settingsPath = "" } = {}) {
   const normalized = normalizePermissionMode(mode);
+  const tool = promptTool === true ? CLAUDE_APPROVAL_TOOL : promptTool;
   if (normalized === "full-access") {
     const args = ["--dangerously-skip-permissions", "--allowedTools", CLAUDE_ALL_TOOLS];
     if (settingsPath) args.push("--settings", settingsPath);
-    if (promptTool) args.push("--permission-prompt-tool", CLAUDE_APPROVAL_TOOL);
+    if (promptTool) args.push("--permission-prompt-tool", tool);
     else if (settingsPath) args.push("--permission-prompts", "none");
     return args;
   }
   if (normalized === "read-only") {
-    // dontAsk: anything not pre-approved is refused without prompting.
-    return ["--permission-mode", "dontAsk", "--allowedTools", CLAUDE_READ_TOOLS];
+    // dontAsk: anything that would ask is refused without prompting. Reading in
+    // the project doesn't ask; "--allowedTools Read" would allow every folder.
+    return ["--permission-mode", "dontAsk", ...(settingsPath ? ["--settings", settingsPath] : [])];
   }
-  const args = [
-    "--permission-mode", normalized === "supervised" ? "default" : "acceptEdits",
-    // Only reads are pre-approved; Bash/Write/Edit must go through a prompt.
-    "--allowedTools", CLAUDE_READ_TOOLS,
-  ];
+  // Nothing is pre-approved: only reading in the project goes without a prompt.
+  const args = ["--permission-mode", normalized === "supervised" ? "default" : "acceptEdits"];
+  if (settingsPath) args.push("--settings", settingsPath);
   if (promptTool) {
-    args.push("--permission-prompt-tool", CLAUDE_APPROVAL_TOOL);
+    args.push("--permission-prompt-tool", tool);
   } else {
     args.push("--permission-prompts", "none");
   }
@@ -179,22 +218,6 @@ function agyFallbackNote(mode) {
     : "Antigravity can't reach Cortex for approvals right now, so commands are declined; edits inside the project run.";
 }
 
-// ── API providers (toolExecutor) ─────────────────────────────────────────
-const EDIT_TOOLS = ["write_file", "edit_file", "delete_path", "rename_file", "create_directory"];
-const COMMAND_TOOLS = ["run_terminal_command"];
-
-// "allow" | "ask" | "block" for one toolExecutor tool call.
-function apiToolGate(mode, toolName) {
-  const normalized = normalizePermissionMode(mode);
-  const isEdit = EDIT_TOOLS.includes(toolName);
-  const isCommand = COMMAND_TOOLS.includes(toolName);
-  if (!isEdit && !isCommand) return "allow";
-  if (normalized === "read-only") return "block";
-  if (normalized === "full-access") return "allow";
-  if (normalized === "auto-accept-edits") return isCommand ? "ask" : "allow";
-  return "ask";
-}
-
 // How a mode actually runs on a provider. `effectiveMode` is what the
 // provider enforces; `interactive` is true when Cortex will show approval
 // cards; `note` explains any fallback in plain words for the UI. `bridge` is
@@ -209,7 +232,7 @@ function describePermissionMode(model, mode, { bridge = true } = {}) {
   const asks = requested === "supervised" || requested === "auto-accept-edits";
   const full = requested === "full-access";
 
-  if (family === "codex" || family === "api") {
+  if (family === "codex") {
     return { ...base, interactive: asks, asksForRiskyCommands: full };
   }
   if (family === "claude") {
@@ -244,10 +267,13 @@ module.exports = {
   PERMISSION_MODES,
   PERMISSION_MODE_LABELS,
   DEFAULT_PERMISSION_MODE,
+  UNKNOWN_CHAT_MODE,
+  CLAUDE_APPROVAL_SERVER_TOOL,
   CLAUDE_APPROVAL_TOOL,
   isPermissionMode,
   normalizePermissionMode,
   legacyToolSafetyMode,
+  savedPermissionMode,
   chatPermissionMode,
   resolveRequestPermissionMode,
   providerFamily,
@@ -255,6 +281,8 @@ module.exports = {
   claudePermissionArgs,
   agyPermissionConfig,
   agyFallbackNote,
-  apiToolGate,
   describePermissionMode,
+  supervisedTurnMode,
+  stricterMode,
+  changedModeNote,
 };

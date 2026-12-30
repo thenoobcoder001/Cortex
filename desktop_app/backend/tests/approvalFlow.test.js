@@ -7,10 +7,10 @@ const { PassThrough } = require("node:stream");
 const { DesktopSessionService } = require("../sessionService");
 const { startBackendServer } = require("../server");
 const { CodexProvider, ClaudeCliProvider } = require("../providers");
-const { claudeToolSummary, writeClaudeMcpConfig } = require("../approvalBridge");
-const mcpServer = require("../approvalMcpServer");
+const { claudeToolSummary } = require("../approvalBridge");
+const { callApprove } = require("../approvalMcpServer");
 
-const API_MODEL = "openai/gpt-oss-20b";
+const MODEL = "codex:gpt-5.4";
 
 class MemoryConfig {
   constructor(repoRoot) {
@@ -18,7 +18,7 @@ class MemoryConfig {
       repoRoot,
       path: "",
       activeChatId: "",
-      model: API_MODEL,
+      model: MODEL,
       modelExplicit: true,
       apiKey: "x",
       geminiApiKey: "",
@@ -41,35 +41,32 @@ class MemoryConfig {
   deleteFile() {}
 }
 
-// An API provider that asks to write a file once, then answers.
-class ToolCallingProvider {
-  constructor(toolCall) {
-    this.available = true;
-    this.connected = true;
-    this.toolCall = toolCall;
-    this.calls = 0;
+// An agent that asks Cortex before its one step, does it if approved, and
+// says what happened. Like Codex, it marks edits the mode already allows.
+class AskingCli {
+  constructor(step) {
+    Object.assign(this, { available: true, connected: true, sessionId: "", sessionMode: "fresh", step });
+    this.repoRoot = "";
   }
 
+  setRepoRoot() {}
   setApiKey() {}
 
-  async chatCompletion() {
-    return "done";
-  }
-
-  async chatWithTools(messages, _model, _tools, { signal = null } = {}) {
-    if (signal?.aborted) {
-      const error = new Error("aborted");
-      error.name = "AbortError";
-      error.code = "INTERRUPTED";
-      throw error;
+  async chatCompletionStreamRaw(_messages, _model, { askApproval, permissionMode, signal, onEvent }) {
+    const { path: file, content, command } = this.step;
+    const summary = command
+      ? { kind: "command", toolName: "shell", command, cwd: this.repoRoot }
+      : { kind: "file_change", toolName: "apply_patch", path: file, diff: `+${content}`, autoApprove: permissionMode === "auto-accept-edits" };
+    const answer = await askApproval(summary);
+    if (signal?.aborted) throw Object.assign(new Error("Request interrupted."), { code: "INTERRUPTED" });
+    if (answer.decision !== "approve") return answer.message;
+    if (command) {
+      onEvent("tool_call", { id: "1", name: "shell", kind: "command", label: command, command });
+      onEvent("tool_result", { id: "1", ok: true, exitCode: 0 });
+      return `ran: ${command}`;
     }
-    this.calls += 1;
-    if (this.calls === 1) {
-      const call = { id: "call_1", type: "function", function: { name: this.toolCall.name, arguments: JSON.stringify(this.toolCall.args) } };
-      return [null, { role: "assistant", content: "", tool_calls: [call] }, [call]];
-    }
-    const lastTool = [...messages].reverse().find((message) => message.role === "tool");
-    return [`finished: ${String(lastTool?.content || "").slice(0, 40)}`, null, null];
+    fs.writeFileSync(path.join(this.repoRoot, file), content, "utf8");
+    return "wrote it";
   }
 }
 
@@ -95,12 +92,10 @@ function createService(repoRoot, provider, overrides = {}) {
   return new DesktopSessionService({
     config: new MemoryConfig(repoRoot),
     repoRoot,
-    codexProvider: new IdleCli(),
+    codexProvider: provider || new IdleCli(),
     agyProvider: new IdleCli(),
     claudeProvider: new IdleCli(),
     hermesProvider: new IdleCli(),
-    groqProvider: provider,
-    geminiProvider: provider,
     ...overrides,
   });
 }
@@ -118,12 +113,12 @@ async function collect(service, text, options, onEvent) {
   return events;
 }
 
-test("supervised API turn waits for approval, then writes the file and audits it", async () => {
+test("a supervised turn waits for approval, then writes the file and audits it", async () => {
   const repoRoot = makeTempRepo();
-  const provider = new ToolCallingProvider({ name: "write_file", args: { path: "hello.txt", content: "hi\n" } });
+  const provider = new AskingCli({ path: "hello.txt", content: "hi\n" });
   const service = createService(repoRoot, provider);
 
-  const events = await collect(service, "create hello.txt", { model: API_MODEL, repoRoot, permissionMode: "supervised" }, (event) => {
+  const events = await collect(service, "create hello.txt", { model: MODEL, repoRoot, permissionMode: "supervised" }, (event) => {
     if (event.type === "approval_request") {
       assert.equal(fs.existsSync(path.join(repoRoot, "hello.txt")), false, "nothing written before approval");
       assert.equal(event.approval.kind, "file_change");
@@ -148,12 +143,12 @@ test("supervised API turn waits for approval, then writes the file and audits it
   assert.equal(service.listChats(repoRoot)[0].permissionMode, "supervised");
 });
 
-test("a declined edit never touches disk and the model is told", async () => {
+test("a declined edit never touches disk and the agent is told", async () => {
   const repoRoot = makeTempRepo();
-  const provider = new ToolCallingProvider({ name: "write_file", args: { path: "nope.txt", content: "x" } });
+  const provider = new AskingCli({ path: "nope.txt", content: "x" });
   const service = createService(repoRoot, provider);
 
-  const events = await collect(service, "create nope.txt", { model: API_MODEL, repoRoot, permissionMode: "supervised" }, (event) => {
+  const events = await collect(service, "create nope.txt", { model: MODEL, repoRoot, permissionMode: "supervised" }, (event) => {
     if (event.type === "approval_request") {
       service.respondToApproval({ approvalId: event.approval.id, decision: "decline" });
     }
@@ -165,13 +160,13 @@ test("a declined edit never touches disk and the model is told", async () => {
 
 test("auto-accept edits writes without asking but asks before commands", async () => {
   const repoRoot = makeTempRepo();
-  const service = createService(repoRoot, new ToolCallingProvider({ name: "write_file", args: { path: "a.txt", content: "a" } }));
-  const events = await collect(service, "create a.txt", { model: API_MODEL, repoRoot, permissionMode: "auto-accept-edits" });
+  const service = createService(repoRoot, new AskingCli({ path: "a.txt", content: "a" }));
+  const events = await collect(service, "create a.txt", { model: MODEL, repoRoot, permissionMode: "auto-accept-edits" });
   assert.ok(!events.some((event) => event.type === "approval_request"));
   assert.ok(fs.existsSync(path.join(repoRoot, "a.txt")));
 
-  const commandService = createService(repoRoot, new ToolCallingProvider({ name: "run_terminal_command", args: { command: "echo hi" } }));
-  const commandEvents = await collect(commandService, "run echo", { model: API_MODEL, repoRoot, permissionMode: "auto-accept-edits" }, (event) => {
+  const commandService = createService(repoRoot, new AskingCli({ command: "echo hi" }));
+  const commandEvents = await collect(commandService, "run echo", { model: MODEL, repoRoot, permissionMode: "auto-accept-edits" }, (event) => {
     if (event.type === "approval_request") {
       assert.equal(event.approval.kind, "command");
       assert.equal(event.approval.command, "echo hi");
@@ -184,8 +179,8 @@ test("auto-accept edits writes without asking but asks before commands", async (
 
 test("interrupt declines the pending approval and ends the turn", async () => {
   const repoRoot = makeTempRepo();
-  const service = createService(repoRoot, new ToolCallingProvider({ name: "write_file", args: { path: "late.txt", content: "x" } }));
-  const events = await collect(service, "create late.txt", { model: API_MODEL, repoRoot, permissionMode: "supervised" }, (event) => {
+  const service = createService(repoRoot, new AskingCli({ path: "late.txt", content: "x" }));
+  const events = await collect(service, "create late.txt", { model: MODEL, repoRoot, permissionMode: "supervised" }, (event) => {
     if (event.type === "approval_request") {
       service.interruptChat(event.chatId);
     }
@@ -200,7 +195,7 @@ test("interrupt declines the pending approval and ends the turn", async () => {
 
 test("approval routes: list, respond (desktop and relay), bridge needs a token", async () => {
   const repoRoot = makeTempRepo();
-  const service = createService(repoRoot, new ToolCallingProvider({ name: "run_terminal_command", args: { command: "echo routed" } }));
+  const service = createService(repoRoot, new AskingCli({ command: "echo routed" }));
   const backend = await startBackendServer({ host: "127.0.0.1", port: 0, service });
   const base = backend.url;
   try {
@@ -215,7 +210,7 @@ test("approval routes: list, respond (desktop and relay), bridge needs a token",
     const response = await fetch(`${base}/api/chat/send-stream`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ message: "run the command", model: API_MODEL, repoRoot, permissionMode: "supervised" }),
+      body: JSON.stringify({ message: "run the command", model: MODEL, repoRoot, permissionMode: "supervised" }),
     });
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
@@ -262,10 +257,30 @@ test("approval routes: list, respond (desktop and relay), bridge needs a token",
   }
 });
 
+test("a stricter mode holds at once for what Codex asks, and the window says what waits", async () => {
+  const repoRoot = makeTempRepo();
+  const answers = [];
+  let modes = [];
+  const cli = new AskingCli({});
+  let service;
+  cli.chatCompletionStreamRaw = async (_messages, _model, { askApproval, modeNow }) => {
+    const chatId = service.requestRegistry.ids()[0];
+    const waiting = askApproval({ kind: "command", toolName: "shell", command: "npm publish", cwd: repoRoot });
+    const { config } = service.updateChatPreferences({ chatId, repoRoot, permissionMode: "read-only" });
+    answers.push(config.permissionModeInfo.turnNote, (await waiting).decision, (await askApproval({ kind: "command", toolName: "shell", command: "npm test", cwd: repoRoot })).decision);
+    modes = [modeNow()];
+    return "done";
+  };
+  service = createService(repoRoot, cli);
+  await Array.fromAsync(service.sendMessageEvents("go", { repoRoot, model: "codex:gpt-5.4", permissionMode: "full-access" }));
+  assert.match(answers[0], /^Read-only applies from the next message/);
+  assert.deepEqual([...answers.slice(1), ...modes], ["decline", "decline", "read-only"]);
+});
+
 test("chat preferences switch modes, migrate legacy values and audit the change", async () => {
   const repoRoot = makeTempRepo();
-  const service = createService(repoRoot, new ToolCallingProvider({ name: "list_files", args: {} }));
-  const chatId = service.chatStore.createChat([], { model: API_MODEL, toolSafetyMode: "read" });
+  const service = createService(repoRoot, new AskingCli({}));
+  const chatId = service.chatStore.createChat([], { model: MODEL, toolSafetyMode: "read" });
   assert.equal(service.listChats(repoRoot)[0].permissionMode, "read-only");
 
   service.updateChatPreferences({ chatId, permissionMode: "supervised", repoRoot });
@@ -312,7 +327,7 @@ test("codex approval requests are answered from the user's decision", async () =
 
 test("codex auto-accept edits answers in-repo patches itself, audited, and asks for outside ones", async () => {
   const repoRoot = makeTempRepo();
-  const service = createService(repoRoot, new ToolCallingProvider({ name: "list_files", args: {} }));
+  const service = createService(repoRoot, new AskingCli({}));
   const provider = new CodexProvider(repoRoot);
   const stdin = new PassThrough();
   const written = [];
@@ -339,53 +354,35 @@ test("codex auto-accept edits answers in-repo patches itself, audited, and asks 
   assert.match(autoApproved.detail, /auto-accept edits mode/);
 });
 
-test("claude: bridge args, tool summaries and the MCP approval round trip", async () => {
+test("claude: approval arguments and tool summaries", () => {
   const provider = new ClaudeCliProvider(os.tmpdir());
-  const { configPath, cleanup } = writeClaudeMcpConfig({ url: "http://127.0.0.1:1/api/approvals/bridge", token: "t" });
-  try {
-    const config = JSON.parse(fs.readFileSync(configPath, "utf8"));
-    assert.equal(config.mcpServers.cortex_approvals.env.CORTEX_APPROVAL_TOKEN, "t");
-    const args = provider.buildArgs("claude:haiku", { permissionMode: "supervised", mcpConfigPath: configPath });
-    assert.equal(args[args.indexOf("--mcp-config") + 1], configPath);
-    assert.equal(args[args.indexOf("--permission-prompt-tool") + 1], "mcp__cortex_approvals__approve");
-    assert.ok(!args.includes("--dangerously-skip-permissions"));
-    assert.ok(provider.buildArgs("claude:haiku", { permissionMode: "full-access" }).includes("--dangerously-skip-permissions"));
-  } finally {
-    cleanup();
-  }
-  assert.equal(fs.existsSync(configPath), false);
+  const args = provider.buildArgs("claude:haiku", { permissionMode: "supervised", asks: true });
+  assert.equal(args[args.indexOf("--permission-prompt-tool") + 1], "stdio");
+  assert.ok(!args.includes("--dangerously-skip-permissions"));
+  assert.ok(provider.buildArgs("claude:haiku", { permissionMode: "full-access" }).includes("--dangerously-skip-permissions"));
 
   assert.deepEqual(claudeToolSummary("Bash", { command: "ls", description: "list" }), { kind: "command", toolName: "Bash", command: "ls", reason: "list" });
   const edit = claudeToolSummary("Edit", { file_path: "a.js", old_string: "x", new_string: "y" });
   assert.equal(edit.kind, "file_change");
   assert.match(edit.diff, /-x/);
   assert.match(edit.diff, /\+y/);
+});
 
-  // Real round trip: MCP tool call -> backend bridge route -> registry -> user.
-  const repoRoot = makeTempRepo();
-  const service = createService(repoRoot, new ToolCallingProvider({ name: "list_files", args: {} }));
-  const backend = await startBackendServer({ host: "127.0.0.1", port: 0, service });
+test("claude: the approval server of an older Claude refuses what it can't ask about", async () => {
   const previous = { url: process.env.CORTEX_APPROVAL_URL, token: process.env.CORTEX_APPROVAL_TOKEN };
+  const service = createService(makeTempRepo(), new AskingCli({}));
+  const backend = await startBackendServer({ host: "127.0.0.1", port: 0, service });
+  const ask = async (args) => JSON.parse((await callApprove(args)).content[0].text);
   try {
-    service.approvalBridges.set("tok", {
-      chatId: "chat-x",
-      ask: (summary) => service.approvalRegistry.request("chat-x", { ...summary, repoRoot }).promise,
-    });
-    process.env.CORTEX_APPROVAL_URL = service.approvalBridgeUrl;
-    process.env.CORTEX_APPROVAL_TOKEN = "tok";
-    const pendingCall = mcpServer.callApprove({ tool_name: "Write", input: { file_path: "x.txt", content: "x" } });
-    while (!service.approvalRegistry.pending("chat-x").length) {
-      await new Promise((resolve) => setTimeout(resolve, 5));
-    }
-    const approval = service.approvalRegistry.pending("chat-x")[0];
-    assert.equal(approval.toolName, "Write");
-    service.respondToApproval({ approvalId: approval.id, decision: "approve" });
-    const result = JSON.parse((await pendingCall).content[0].text);
-    assert.deepEqual(result, { behavior: "allow", updatedInput: { file_path: "x.txt", content: "x" } });
-
+    const asked = [];
+    service.approvalBridges.set("tok", { chatId: "chat-x", handle: async (...call) => { asked.push(call); return { decision: "approve", by: "desktop" }; } });
+    Object.assign(process.env, { CORTEX_APPROVAL_URL: service.approvalBridgeUrl, CORTEX_APPROVAL_TOKEN: "tok" });
+    assert.deepEqual(await ask({ tool_name: "Bash", input: { command: "ls" }, tool_use_id: "t1" }), { behavior: "allow", updatedInput: { command: "ls" } });
+    assert.deepEqual(asked, [["Bash", { command: "ls" }, "t1"]]);
+    for (const input of [undefined, null, "rm -rf /", ["ls"]]) assert.equal((await ask({ tool_name: "Bash", input })).behavior, "deny");
     process.env.CORTEX_APPROVAL_TOKEN = "wrong";
-    const denied = JSON.parse((await mcpServer.callApprove({ tool_name: "Bash", input: { command: "ls" } })).content[0].text);
-    assert.equal(denied.behavior, "deny");
+    assert.equal((await ask({ tool_name: "Bash", input: { command: "ls" } })).behavior, "deny");
+    assert.equal(asked.length, 1);
   } finally {
     process.env.CORTEX_APPROVAL_URL = previous.url || "";
     process.env.CORTEX_APPROVAL_TOKEN = previous.token || "";

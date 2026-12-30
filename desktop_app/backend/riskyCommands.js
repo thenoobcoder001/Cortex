@@ -11,6 +11,9 @@
 //                accepts everything except these.
 //   API models   run_terminal_command asks for these, runs the rest.
 //
+// Rules marked `projectOnly` guard the edge of the project, so they don't apply
+// in Full access, which covers the whole PC and the internet.
+//
 // assessCommand() returns null (fine), { level: "ask", reason } or
 // { level: "block", reason }. "block" is kept for the few commands no coding
 // task needs and no click should be able to allow: wiping the whole disk,
@@ -118,6 +121,17 @@ function reachesInternet(command) {
   return false;
 }
 
+// curl/wget & co. sending something out: a file, a form or a request body.
+function sendsData(command) {
+  const pattern = /\b(curl|wget|Invoke-WebRequest|Invoke-RestMethod|iwr|irm)\b([^\n;&|]*)/gi;
+  for (const match of command.matchAll(pattern)) {
+    if (!reachesInternet(match[0])) continue;
+    if (/\s(?:-[a-zA-Z]*[dFT]|--data(?:-\w+)?|--json|--form(?:-string)?|--upload-file|--post-(?:data|file)|--body-(?:data|file))(?=[\s=@"']|$)/.test(match[2])
+      || /\s-(?:InFile|Body|Form)\b/i.test(match[2])) return true;
+  }
+  return false;
+}
+
 const RULES = [
   {
     id: "wipe-disk",
@@ -153,14 +167,22 @@ const RULES = [
       || /\b(?:cargo|twine|gem|dotnet\s+nuget)\s+(?:publish|upload|push)\b/.test(command),
   },
   {
+    id: "send-data",
+    level: "ask",
+    reason: "sends data to the internet",
+    test: sendsData,
+  },
+  {
     id: "network",
     level: "ask",
+    projectOnly: true,
     reason: "downloads from or sends data to the internet",
     test: reachesInternet,
   },
   {
     id: "leave-repo",
     level: "ask",
+    projectOnly: true,
     reason: "works in a folder outside this project",
     test: (command, options) => {
       const cdPattern = new RegExp(String.raw`(?:^|[\s;&|("'])(?:cd|chdir|pushd|Set-Location|sl)\s+(?:\/d\s+)?(${TOKEN})`, "gi");
@@ -178,14 +200,14 @@ const RULES = [
 
 const RULE_REASONS = Object.fromEntries(RULES.map((rule) => [rule.id, rule.reason]));
 
-// options: { repoRoot, platform }
+// options: { repoRoot, platform, fullAccess }
 function assessCommand(command, options = {}) {
   const text = String(command || "");
   if (!text.trim()) return null;
   const opts = { platform: process.platform, ...options };
   for (const level of ["block", "ask"]) {
     for (const rule of RULES) {
-      if (rule.level !== level) continue;
+      if (rule.level !== level || (opts.fullAccess && rule.projectOnly)) continue;
       let hit = false;
       try {
         hit = Boolean(rule.test(text, opts));
@@ -211,7 +233,7 @@ function riskLabel(risk) {
 //   "ask"    show an approval card (with `risk` when the command is risky)
 //   "block"  never allowed: decline without a card (still audited)
 function riskyGate(mode, summary = {}, { repoRoot = "", platform = process.platform } = {}) {
-  const risk = summary.kind === "command" ? assessCommand(summary.command, { repoRoot, platform }) : null;
+  const risk = summary.kind === "command" ? assessCommand(summary.command, { repoRoot, platform, fullAccess: mode === "full-access" }) : null;
   if (risk?.level === "block") return { gate: "block", risk };
   if (mode === "full-access") {
     if (summary.kind === "command") return { gate: risk ? "ask" : "allow", risk };
@@ -222,15 +244,20 @@ function riskyGate(mode, summary = {}, { repoRoot = "", platform = process.platf
   return { gate: "ask", risk };
 }
 
+// Who "declines" in a chat whose mode is Read-only.
+const READ_ONLY = "read-only mode";
+
 // The message an agent gets back when a risky command is declined, so it can
-// carry on another way instead of retrying.
-function declineMessage(risk, by = "") {
+// carry on another way instead of retrying. `note` is what else made Cortex ask.
+function declineMessage(risk, by = "", note = "") {
   const who = by ? ` (${by})` : "";
+  const because = note ? ` Reason: ${note}.` : "";
   if (risk?.level === "block") {
     return `Cortex blocks this command: it ${risk.reason}. Do not retry it; continue another way or ask the user.`;
   }
+  if (by === READ_ONLY) return `This chat is read-only in Cortex, so this did not run.${because} Do not retry it; answer from what you can read, or tell the user what you would change.`;
   const why = risk ? ` Cortex asked because this command ${risk.reason}.` : "";
-  return `The user declined this action in Cortex${who}.${why} Do not retry it; continue without it or ask the user.`;
+  return `The user declined this action in Cortex${who}.${why}${because} Do not retry it; continue without it or ask the user.`;
 }
 
 // ── Claude CLI settings ────────────────────────────────────────────────────
@@ -280,22 +307,26 @@ const CLAUDE_DENY_RULES = [
 // Per-turn --settings for Claude in Full access with the bridge: every shell
 // call asks, and the bridge answers with assessCommand (so only risky ones
 // reach the user).
-const CLAUDE_SHELL_TOOLS = ["Bash", "PowerShell"];
+// Monitor runs a shell command too, and reports its output as it comes.
+const CLAUDE_SHELL_TOOLS = ["Bash", "PowerShell", "Monitor"];
 
 function claudeShellAskSettings() {
   return { permissions: { ask: [...CLAUDE_SHELL_TOOLS] } };
 }
 
 // Per-turn --settings when the bridge is unavailable: risky patterns ask,
-// and with nobody to answer Claude declines them.
+// and with nobody to answer Claude declines them. Only used in Full access,
+// so leaving the project and downloading are fine.
+const PROJECT_ONLY_RULES = /^Bash\((?:cd |git -C|wget|Invoke-WebRequest|iwr)/;
 function claudeRiskyAskSettings() {
-  return { permissions: { ask: [...CLAUDE_ASK_RULES], deny: [...CLAUDE_DENY_RULES] } };
+  return { permissions: { ask: CLAUDE_ASK_RULES.filter((rule) => !PROJECT_ONLY_RULES.test(rule)), deny: [...CLAUDE_DENY_RULES] } };
 }
 
 module.exports = {
   CLAUDE_ASK_RULES,
   CLAUDE_DENY_RULES,
   CLAUDE_SHELL_TOOLS,
+  READ_ONLY,
   RULE_REASONS,
   assessCommand,
   claudeRiskyAskSettings,

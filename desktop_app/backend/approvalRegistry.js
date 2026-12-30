@@ -1,6 +1,7 @@
 "use strict";
 
 const crypto = require("node:crypto");
+const path = require("node:path");
 
 // Pending approval requests, per chat. A provider asks (request), the user
 // answers through POST /api/approvals/respond (respond), and the provider's
@@ -24,13 +25,21 @@ function normalizeDecision(value) {
   return "";
 }
 
+// "Always allow" covers one command, with one tool, in one folder: the same
+// words do something else in another shell or folder. Nor does it cover a
+// danger the person was not shown then (`risk`).
+function alwaysKey({ toolName, cwd, command, risk }) {
+  const folder = path.resolve(cwd);
+  return JSON.stringify([toolName, process.platform === "win32" ? folder.toLowerCase() : folder, command.trim(), risk]);
+}
+
 class ApprovalRegistry {
   constructor({ timeoutMs = DEFAULT_APPROVAL_TIMEOUT_MS, onAudit = null } = {}) {
     this.timeoutMs = timeoutMs;
     this.onAudit = onAudit; // (entry, repoRoot) => void
     this.pendingById = new Map(); // id -> { approval, resolve, timer }
     this.listeners = new Map(); // chatId -> Set<fn>
-    this.alwaysAllow = new Map(); // chatId -> Set<command>
+    this.alwaysAllow = new Map(); // chatId -> Set<alwaysKey>
   }
 
   // Events for one chat: { type: "approval_request", approval } and
@@ -80,9 +89,8 @@ class ApprovalRegistry {
     }
   }
 
-  isAlwaysAllowed(chatId, command) {
-    const text = String(command || "").trim();
-    return Boolean(text) && Boolean(this.alwaysAllow.get(String(chatId || ""))?.has(text));
+  isAlwaysAllowed(approval) {
+    return approval.canAlwaysAllow && Boolean(this.alwaysAllow.get(approval.chatId)?.has(alwaysKey(approval)));
   }
 
   // summary: { kind: "command"|"file_change"|"tool"|"permissions", command,
@@ -106,8 +114,8 @@ class ApprovalRegistry {
       // Why Cortex asks even where the mode would not (a risky command).
       risk: String(summary.risk || ""),
       // "Always allow" is offered for plain commands only: a command string
-      // is easy to match exactly, a file change is not.
-      canAlwaysAllow: String(summary.kind || "") === "command" && Boolean(String(summary.command || "").trim()),
+      // is easy to match exactly, a file change is not. Without its folder it is not known either.
+      canAlwaysAllow: String(summary.kind || "") === "command" && Boolean(String(summary.command || "").trim()) && Boolean(String(summary.cwd || "").trim()),
       requestedAt: new Date().toISOString(),
       expiresAt: new Date(Date.now() + this.timeoutMs).toISOString(),
     };
@@ -129,7 +137,7 @@ class ApprovalRegistry {
       return { approval: { ...approval, autoResolved: true }, promise: Promise.resolve({ decision: "decline", by, always: false }) };
     }
 
-    if (approval.canAlwaysAllow && this.isAlwaysAllowed(approval.chatId, approval.command)) {
+    if (this.isAlwaysAllowed(approval)) {
       const result = { decision: "approve", by: "always-allow rule", always: true };
       this._audit(approval, "approved", { source: "cortex", detail: "by always-allow rule for this chat" });
       return { approval: { ...approval, autoResolved: true }, promise: Promise.resolve(result) };
@@ -145,6 +153,7 @@ class ApprovalRegistry {
     timer.unref?.();
     this.pendingById.set(approval.id, { approval, resolve, timer });
     this._emit(approval.chatId, { type: "approval_request", chatId: approval.chatId, approval: this.publicView(approval) });
+    this.onWaiting?.(approval);
     return { approval, promise };
   }
 
@@ -157,9 +166,10 @@ class ApprovalRegistry {
     this._audit(approval, decision === "approve" ? "approved" : "declined", {
       source,
       success: true,
-      detail: [detail || `by ${by}`, always ? "always allow this command for this chat" : ""].filter(Boolean).join("; "),
+      detail: [detail || `by ${by}`, always ? `always allow this command with ${approval.toolName || "this tool"} in ${approval.cwd} for this chat` : ""].filter(Boolean).join("; "),
     });
     this._emit(approval.chatId, { type: "approval_resolved", chatId: approval.chatId, approvalId: id, decision, by });
+    this.onSettled?.(approval);
     entry.resolve({ decision, by, always });
     return { approval: this.publicView(approval), decision, by };
   }
@@ -177,9 +187,14 @@ class ApprovalRegistry {
     if (always) {
       const key = entry.approval.chatId;
       if (!this.alwaysAllow.has(key)) this.alwaysAllow.set(key, new Set());
-      this.alwaysAllow.get(key).add(entry.approval.command.trim());
+      this.alwaysAllow.get(key).add(alwaysKey(entry.approval));
     }
     return this._settle(entry.approval.id, { decision: normalized, by, source: "user", detail: `by ${by}`, always });
+  }
+
+  // The agent took its question back, so there is nothing left to decide.
+  withdraw(id, reason = "withdrawn by the agent") {
+    return this._settle(String(id || ""), { decision: "decline", by: reason, source: "cortex", detail: `cancelled: ${reason}` });
   }
 
   // Declines everything still waiting for a chat (interrupt, delete, turn end).

@@ -78,22 +78,27 @@ test("cancelChat declines only that chat's requests", async () => {
 
 test("always allow skips the prompt for the same command in the same chat only", async () => {
   const { registry, audit } = makeRegistry();
-  const first = registry.request("chat-1", { kind: "command", command: "npm test" });
+  const first = registry.request("chat-1", { kind: "command", toolName: "Bash", cwd: "/repo", command: "npm test" });
   assert.equal(first.approval.canAlwaysAllow, true);
   registry.respond(first.approval.id, { decision: "approve", alwaysAllow: true });
   await first.promise;
 
   const events = [];
   registry.subscribe("chat-1", (event) => events.push(event));
-  const second = registry.request("chat-1", { kind: "command", command: "npm test" });
+  const second = registry.request("chat-1", { kind: "command", toolName: "Bash", cwd: "/repo", command: "npm test" });
   assert.equal((await second.promise).decision, "approve");
   assert.equal(events.length, 0, "no card for an always-allowed command");
   assert.equal(audit.at(-1).action, "approved");
   assert.match(audit.at(-1).detail, /always-allow/);
 
-  const otherCommand = registry.request("chat-1", { kind: "command", command: "npm publish" });
+  const otherCommand = registry.request("chat-1", { kind: "command", toolName: "Bash", cwd: "/repo", command: "npm publish" });
   assert.equal(registry.pending().length, 1);
-  const otherChat = registry.request("chat-2", { kind: "command", command: "npm test" });
+  // The same words in another folder or shell do something else.
+  const elsewhere = ["/repo/sub", "/other"].map((cwd) => registry.request("chat-1", { kind: "command", toolName: "Bash", cwd, command: "npm test" }));
+  elsewhere.push(registry.request("chat-1", { kind: "command", toolName: "PowerShell", cwd: "/repo", command: "npm test" }));
+  assert.equal(registry.pending().length, 4);
+  for (const { approval } of elsewhere) registry.respond(approval.id, { decision: "decline" });
+  const otherChat = registry.request("chat-2", { kind: "command", toolName: "Bash", cwd: "/repo", command: "npm test" });
   assert.equal(registry.pending().length, 2);
   registry.cancelChat("chat-1");
   registry.cancelChat("chat-2");
@@ -104,5 +109,9 @@ test("always allow skips the prompt for the same command in the same chat only",
   assert.equal(file.approval.canAlwaysAllow, false);
   registry.respond(file.approval.id, { decision: "approve", alwaysAllow: true });
   await file.promise;
-  assert.equal(registry.isAlwaysAllowed("chat-1", ""), false);
+  // Nor a command whose folder isn't known.
+  const nowhere = registry.request("chat-1", { kind: "command", toolName: "Bash", command: "npm test" });
+  assert.equal(nowhere.approval.canAlwaysAllow, false);
+  registry.cancelChat("chat-1");
+  assert.match(audit.find((entry) => / always allow /.test(entry.detail)).detail, /always allow this command with Bash in \/repo for this chat/);
 });

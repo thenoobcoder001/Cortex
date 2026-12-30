@@ -8,7 +8,6 @@ const {
   codexPolicy,
   claudePermissionArgs,
   agyPermissionConfig,
-  apiToolGate,
   describePermissionMode,
   CLAUDE_APPROVAL_TOOL,
 } = require("../permissionModes");
@@ -16,7 +15,8 @@ const {
 test("legacy read/write chats migrate to read-only / full-access", () => {
   assert.equal(chatPermissionMode({ tool_safety_mode: "read" }), "read-only");
   assert.equal(chatPermissionMode({ tool_safety_mode: "write" }), "full-access");
-  assert.equal(chatPermissionMode({}), "full-access");
+  assert.equal(chatPermissionMode({}), "supervised");
+  assert.equal(chatPermissionMode({ permission_mode: "bogus", tool_safety_mode: "write" }), "supervised");
   assert.equal(chatPermissionMode({ tool_safety_mode: "write", permission_mode: "supervised" }), "supervised");
   assert.equal(chatPermissionMode({ permission_mode: "bogus", tool_safety_mode: "read" }), "read-only");
   assert.equal(normalizePermissionMode("read"), "read-only");
@@ -35,13 +35,24 @@ test("a legacy 'write' request cannot lift a supervised chat to full access", ()
   assert.equal(resolveRequestPermissionMode({ stored: null, fallback: "supervised" }), "supervised");
 });
 
+test("what the window says when the mode changes during a turn", () => {
+  const { changedModeNote, stricterMode } = require("../permissionModes");
+  const note = (picked, started, applies, gated) => changedModeNote({ picked, started, applies, gated, agent: "Codex" });
+  assert.equal(note("", "full-access", "full-access", true), "");
+  assert.equal(note("supervised", "supervised", "supervised", false), "");
+  assert.match(note("read-only", "full-access", "read-only", true), /^Read-only applies now/);
+  assert.equal(note("read-only", "full-access", "read-only", false), "Read-only applies from the next message once this turn is over. Until then Codex works on in Full access, but what it asks about is held to Read-only.");
+  assert.equal(note("full-access", "supervised", "supervised", false), "Full access applies from the next message once this turn is over. Until then Codex works on in Supervised.");
+  assert.deepEqual([stricterMode("full-access", "read-only"), stricterMode("supervised", "auto-accept-edits"), stricterMode("full-access", "full-access")], ["read-only", "supervised", "full-access"]);
+});
+
 test("codex modes map to app-server approval policy and sandbox", () => {
   assert.deepEqual(codexPolicy("read-only"), { approvalPolicy: "never", sandbox: "read-only" });
   assert.deepEqual(codexPolicy("supervised"), { approvalPolicy: "untrusted", sandbox: "read-only" });
   assert.deepEqual(codexPolicy("auto-accept-edits"), { approvalPolicy: "untrusted", sandbox: "workspace-write" });
   // Full access: same sandbox as before, but Codex asks before commands so
   // Cortex can stop risky ones (everything else is accepted at once).
-  assert.deepEqual(codexPolicy("full-access"), { approvalPolicy: "untrusted", sandbox: "workspace-write" });
+  assert.deepEqual(codexPolicy("full-access"), { approvalPolicy: "untrusted", sandbox: "danger-full-access" });
 });
 
 test("claude modes map to --permission-mode and the approval prompt tool", () => {
@@ -61,14 +72,15 @@ test("claude modes map to --permission-mode and the approval prompt tool", () =>
 
   const readOnly = claudePermissionArgs("read-only");
   assert.deepEqual(readOnly.slice(0, 2), ["--permission-mode", "dontAsk"]);
-  assert.equal(readOnly[readOnly.indexOf("--allowedTools") + 1], "Read,Glob,Grep,LS");
+  // "Read" there would allow files outside the project too.
+  assert.ok(!readOnly.includes("--allowedTools"));
   assert.ok(!readOnly.includes("--dangerously-skip-permissions"));
 
   const supervised = claudePermissionArgs("supervised", { promptTool: true });
   assert.equal(supervised[supervised.indexOf("--permission-mode") + 1], "default");
   assert.equal(supervised[supervised.indexOf("--permission-prompt-tool") + 1], CLAUDE_APPROVAL_TOOL);
   // Bash/Write/Edit must not be pre-approved, or they would never ask.
-  assert.doesNotMatch(supervised[supervised.indexOf("--allowedTools") + 1], /Bash|Write|Edit/);
+  assert.ok(!supervised.includes("--allowedTools"));
 
   const edits = claudePermissionArgs("auto-accept-edits", { promptTool: true });
   assert.equal(edits[edits.indexOf("--permission-mode") + 1], "acceptEdits");
@@ -125,28 +137,15 @@ test("hermes falls back and says so", () => {
   assert.equal(describePermissionMode("codex:gpt-5.4", "supervised").interactive, true);
   assert.equal(describePermissionMode("claude:haiku", "supervised").interactive, true);
   assert.equal(describePermissionMode("claude:haiku", "supervised", { bridge: false }).interactive, false);
-  assert.equal(describePermissionMode("llama-3.3-70b", "auto-accept-edits").interactive, true);
   assert.equal(describePermissionMode("codex:gpt-5.4", "full-access").interactive, false);
 });
 
-test("full access still asks about risky commands on codex, claude and api models", () => {
+test("full access still asks about risky commands on codex and claude", () => {
   assert.equal(describePermissionMode("codex:gpt-5.4", "full-access").asksForRiskyCommands, true);
   assert.equal(describePermissionMode("claude:haiku", "full-access").asksForRiskyCommands, true);
-  assert.equal(describePermissionMode("llama-3.3-70b", "full-access").asksForRiskyCommands, true);
   assert.equal(describePermissionMode("codex:gpt-5.4", "supervised").asksForRiskyCommands, false);
   assert.equal(describePermissionMode("hermes:default", "full-access").asksForRiskyCommands, false);
   const noBridge = describePermissionMode("claude:haiku", "full-access", { bridge: false });
   assert.equal(noBridge.asksForRiskyCommands, false);
   assert.match(noBridge.note, /risky commands are declined/);
-});
-
-test("api tool gate asks, blocks or allows per mode", () => {
-  assert.equal(apiToolGate("supervised", "write_file"), "ask");
-  assert.equal(apiToolGate("supervised", "run_terminal_command"), "ask");
-  assert.equal(apiToolGate("supervised", "read_file"), "allow");
-  assert.equal(apiToolGate("auto-accept-edits", "edit_file"), "allow");
-  assert.equal(apiToolGate("auto-accept-edits", "run_terminal_command"), "ask");
-  assert.equal(apiToolGate("read-only", "write_file"), "block");
-  assert.equal(apiToolGate("read-only", "list_files"), "allow");
-  assert.equal(apiToolGate("full-access", "run_terminal_command"), "allow");
 });

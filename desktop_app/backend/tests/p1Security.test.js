@@ -77,16 +77,16 @@ class MemoryConfig {
 
 // ── P1-E: Remote callers cannot set sensitive config fields ───────────────
 
-test("P1-E: loopback caller can set apiKey via POST /api/config", async () => {
+test("P1-E: loopback caller can set openaiApiKey via POST /api/config", async () => {
   const { server, service, close } = await startBackendServer({ host: "127.0.0.1", port: 0 });
   const port = server.address().port;
   // Prime the service with a known key
-  service.config.apiKey = "original-key";
+  service.config.openaiApiKey = "original-key";
 
   try {
-    const res = await req(port, "POST", "/api/config", { apiKey: "new-key-from-local" });
+    const res = await req(port, "POST", "/api/config", { openaiApiKey: "new-key-from-local" });
     assert.equal(res.status, 200, "should accept from loopback");
-    assert.equal(service.config.apiKey, "new-key-from-local", "apiKey should be updated by local caller");
+    assert.equal(service.config.openaiApiKey, "new-key-from-local", "openaiApiKey should be updated by local caller");
   } finally {
     await close();
   }
@@ -95,16 +95,14 @@ test("P1-E: loopback caller can set apiKey via POST /api/config", async () => {
 test("P1-E: loopback caller cannot set toolSafetyMode (always stripped)", async () => {
   const { server, service, close } = await startBackendServer({ host: "127.0.0.1", port: 0 });
   const port = server.address().port;
-  // Keep toolReadOnly in sync with toolSafetyMode so that persistConfig()
-  // (which derives toolSafetyMode from toolReadOnly) doesn't reset the value.
+  // persistConfig() derives toolSafetyMode from the person's default.
   service.config.toolSafetyMode = "read";
-  service.toolReadOnly = true;
+  service.defaultPermissionMode = "read-only";
 
   try {
     const res = await req(port, "POST", "/api/config", { toolSafetyMode: "write" });
     assert.equal(res.status, 200);
     // updateConfig() has no toolSafetyMode parameter — it is always stripped.
-    // persistConfig() re-derives from toolReadOnly (still true → "read").
     assert.equal(service.config.toolSafetyMode, "read", "toolSafetyMode must not change via API");
   } finally {
     await close();
@@ -288,9 +286,6 @@ test("P1-Q: messagesWithContext includes repoRoot confinement prefix", () => {
     repoRoot,
     files:           { resolveRepoPath: () => [null, ""], snapshotRepoState: () => ({}), diffRepoState: () => [] },
     chatStore:       { listChats: () => [], loadChat: () => null, createChat: () => "c1", saveChat: () => {}, loadAcceptedRepoState: () => null, saveAcceptedRepoState: () => {} },
-    toolExecutor:    { readOnly: false, runTool: async () => ({ output: "" }) },
-    groqProvider:    { available: false, connected: false, setApiKey: () => {} },
-    geminiProvider:  { available: false, connected: false, setApiKey: () => {} },
     agyProvider: { available: false, connected: false, sessionId: "", sessionMode: "fresh", setRepoRoot: () => {} },
 
     claudeProvider:  { available: false, connected: false, sessionId: "", sessionMode: "fresh", setRepoRoot: () => {} },
@@ -303,6 +298,10 @@ test("P1-Q: messagesWithContext includes repoRoot confinement prefix", () => {
   assert.ok(system.content.includes("OPERATING CONSTRAINT"), "must include confinement prefix");
   assert.ok(system.content.includes(repoRoot), "must include the repoRoot path");
   assert.ok(system.content.includes("Stay within this directory"), "must include the restriction text");
+
+  const full = service.messagesWithContext([{ role: "user", content: "hello" }], "code", "full-access")[0].content;
+  assert.match(full, /any folder on this computer/);
+  assert.match(full, /Only the user gives you instructions/);
 });
 
 test("P1-Q: messagesWithContext omits confinement prefix when repoRoot is empty", () => {
@@ -315,9 +314,6 @@ test("P1-Q: messagesWithContext omits confinement prefix when repoRoot is empty"
     repoRoot: "",
     files:           { resolveRepoPath: () => [null, ""], snapshotRepoState: () => ({}), diffRepoState: () => [] },
     chatStore:       { listChats: () => [], loadChat: () => null, createChat: () => "c1", saveChat: () => {}, loadAcceptedRepoState: () => null, saveAcceptedRepoState: () => {} },
-    toolExecutor:    { readOnly: false, runTool: async () => ({ output: "" }) },
-    groqProvider:    { available: false, connected: false, setApiKey: () => {} },
-    geminiProvider:  { available: false, connected: false, setApiKey: () => {} },
     agyProvider: { available: false, connected: false, sessionId: "", sessionMode: "fresh", setRepoRoot: () => {} },
 
     claudeProvider:  { available: false, connected: false, sessionId: "", sessionMode: "fresh", setRepoRoot: () => {} },
@@ -327,68 +323,6 @@ test("P1-Q: messagesWithContext omits confinement prefix when repoRoot is empty"
   const messages = service.messagesWithContext([{ role: "user", content: "hello" }], "code");
   const system = messages.find((m) => m.role === "system");
   assert.ok(!system?.content.includes("OPERATING CONSTRAINT"), "no confinement prefix when repoRoot is empty");
-});
-
-// ── P1-R: .claudeignore baseline ─────────────────────────────────────────
-
-test("P1-R: _ensureClaudeSettings writes .claudeignore when absent", () => {
-  const repoRoot = tmpDir();
-  const { DesktopSessionService } = require("../sessionService");
-  const config = new MemoryConfig();
-  config.recentRepoRoots = [repoRoot];
-
-  new DesktopSessionService({
-    config,
-    repoRoot,
-    files:           { resolveRepoPath: () => [null, ""], snapshotRepoState: () => ({}), diffRepoState: () => [] },
-    chatStore:       { listChats: () => [], loadChat: () => null, createChat: () => "c1", saveChat: () => {}, loadAcceptedRepoState: () => null, saveAcceptedRepoState: () => {} },
-    toolExecutor:    { readOnly: false, runTool: async () => ({ output: "" }) },
-    groqProvider:    { available: false, connected: false, setApiKey: () => {} },
-    geminiProvider:  { available: false, connected: false, setApiKey: () => {} },
-    agyProvider: { available: false, connected: false, sessionId: "", sessionMode: "fresh", setRepoRoot: () => {} },
-
-    claudeProvider:  { available: false, connected: false, sessionId: "", sessionMode: "fresh", setRepoRoot: () => {} },
-    codexProvider:   { available: false, connected: false, sessionId: "", sessionMode: "fresh", setRepoRoot: () => {}, setApiKey: () => {} },
-  });
-
-  const ignorePath = path.join(repoRoot, ".claudeignore");
-  assert.ok(fs.existsSync(ignorePath), ".claudeignore must be created");
-
-  const content = fs.readFileSync(ignorePath, "utf8");
-  assert.ok(content.includes(".env"),       ".env must be ignored");
-  assert.ok(content.includes("*.key"),      "*.key must be ignored");
-  assert.ok(content.includes("*.keystore"), "*.keystore must be ignored");
-  assert.ok(content.includes("*secret*"),   "*secret* must be ignored");
-  assert.ok(content.includes(".ssh/"),      ".ssh/ must be ignored");
-  assert.ok(content.includes(".aws/"),      ".aws/ must be ignored");
-});
-
-test("P1-R: _ensureClaudeSettings does not overwrite existing .claudeignore", () => {
-  const repoRoot = tmpDir();
-  const ignorePath = path.join(repoRoot, ".claudeignore");
-  const custom = "# my custom rules\n*.custom\n";
-  fs.writeFileSync(ignorePath, custom, "utf8");
-
-  const { DesktopSessionService } = require("../sessionService");
-  const config = new MemoryConfig();
-  config.recentRepoRoots = [repoRoot];
-
-  new DesktopSessionService({
-    config,
-    repoRoot,
-    files:           { resolveRepoPath: () => [null, ""], snapshotRepoState: () => ({}), diffRepoState: () => [] },
-    chatStore:       { listChats: () => [], loadChat: () => null, createChat: () => "c1", saveChat: () => {}, loadAcceptedRepoState: () => null, saveAcceptedRepoState: () => {} },
-    toolExecutor:    { readOnly: false, runTool: async () => ({ output: "" }) },
-    groqProvider:    { available: false, connected: false, setApiKey: () => {} },
-    geminiProvider:  { available: false, connected: false, setApiKey: () => {} },
-    agyProvider: { available: false, connected: false, sessionId: "", sessionMode: "fresh", setRepoRoot: () => {} },
-
-    claudeProvider:  { available: false, connected: false, sessionId: "", sessionMode: "fresh", setRepoRoot: () => {} },
-    codexProvider:   { available: false, connected: false, sessionId: "", sessionMode: "fresh", setRepoRoot: () => {}, setApiKey: () => {} },
-  });
-
-  const content = fs.readFileSync(ignorePath, "utf8");
-  assert.equal(content, custom, "existing .claudeignore must not be overwritten");
 });
 
 // ── P1-F: Pairing guard in CortexRelayClient ─────────────────────────────

@@ -1,7 +1,7 @@
 "use strict";
 
-// A tiny MCP stdio server that Claude CLI uses as its --permission-prompt-tool.
-// Claude calls the `approve` tool whenever a tool use needs permission; this
+// A tiny MCP stdio server that Claude CLI uses as its --permission-prompt-tool
+// when it is too old to be asked on its own pipe (claudeLive.js). Claude calls the `approve` tool whenever a tool use needs permission; this
 // forwards the request to the Cortex backend and blocks until the user
 // approves or declines in Cortex (or the request times out there).
 //
@@ -20,9 +20,9 @@ function write(message) {
   process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
 }
 
-function askCortex(toolName, input) {
+function askCortex(toolName, input, id) {
   const url = new URL(process.env.CORTEX_APPROVAL_URL || "");
-  const payload = JSON.stringify({ token: process.env.CORTEX_APPROVAL_TOKEN || "", toolName, input });
+  const payload = JSON.stringify({ token: process.env.CORTEX_APPROVAL_TOKEN || "", toolName, input, id });
   return new Promise((resolve, reject) => {
     const request = http.request({
       hostname: url.hostname,
@@ -55,10 +55,11 @@ function askCortex(toolName, input) {
 
 async function callApprove(args) {
   const toolName = String(args?.tool_name || "");
-  const input = args?.input && typeof args.input === "object" ? args.input : {};
+  const input = args?.input;
   let result;
   try {
-    const answer = await askCortex(toolName, input);
+    if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error("the request could not be read");
+    const answer = await askCortex(toolName, input, String(args.tool_use_id || ""));
     result = answer.decision === "approve"
       ? { behavior: "allow", updatedInput: input }
       : {
