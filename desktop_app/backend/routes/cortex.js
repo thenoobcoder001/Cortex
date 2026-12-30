@@ -1,8 +1,17 @@
 "use strict";
 
+const crypto = require("node:crypto");
 const https = require("node:https");
 const { AppConfigStore } = require("../configStore");
+const { phoneProjectsToTell } = require("../phoneFolders");
 const { computeRelaySessionExpiresAt, isRelaySessionExpired } = require("../relaySession");
+
+// New secrets for the phones. Without this a removed phone still signs valid
+// requests, and a valid signature is accepted from any device id.
+function renewPairingSecrets(cfg) {
+  cfg.mobileToken = crypto.randomBytes(32).toString("hex");
+  cfg.relayHmacSecret = crypto.randomBytes(32).toString("hex");
+}
 
 const CORTEX_HOST = "cortex.cbproforge.com";
 
@@ -40,7 +49,7 @@ function isDesktopLocal(ctx) {
 }
 
 async function handle(ctx) {
-  const { method, pathname, body, reply, fail, relay, port } = ctx;
+  const { method, pathname, body, reply, fail, relay, port, service } = ctx;
 
   if (!pathname.startsWith("/api/cortex/")) return false;
 
@@ -167,7 +176,9 @@ async function handle(ctx) {
 
   if (method === "GET" && pathname === "/api/cortex/pairing-requests") {
     const cfg = AppConfigStore.load();
-    reply(200, { pending: relay.pendingDevices(), approved: cfg.approvedDeviceIds });
+    // The window asks this all the time, also when no agent runs, so it hears
+    // here of projects a phone added too.
+    reply(200, { pending: relay.pendingDevices(), approved: cfg.approvedDeviceIds, phoneProjects: phoneProjectsToTell(service) });
     return true;
   }
 
@@ -206,9 +217,14 @@ async function handle(ctx) {
     if (!cfg.approvedDeviceIds.length) {
       cfg.relaySessionExpiresAt = "";
     }
+    renewPairingSecrets(cfg);
     cfg.save();
+    const secrets = { mobileToken: cfg.mobileToken, relayHmacSecret: cfg.relayHmacSecret, relaySessionExpiresAt: cfg.relaySessionExpiresAt };
+    relay.removeDevice(deviceId, secrets);
     if (!cfg.approvedDeviceIds.length) relay.clearSession();
-    else relay.removeDevice(deviceId);
+    // The phones that stay get the new secrets, as when they were paired. One
+    // that is offline now has to be allowed again.
+    for (const id of cfg.approvedDeviceIds) relay.approveDevice(id, secrets);
     reply(200, { ok: true });
     return true;
   }
@@ -219,6 +235,7 @@ async function handle(ctx) {
     cfg.cortexToken = ""; cfg.cortexDeviceId = ""; cfg.cortexReconnectSecret = "";
     cfg.approvedDeviceIds = [];
     cfg.relaySessionExpiresAt = "";
+    renewPairingSecrets(cfg);
     cfg.save();
     reply(200, { ok: true });
     return true;

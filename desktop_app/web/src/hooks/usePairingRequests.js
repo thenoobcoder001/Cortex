@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
 
-// Mobile devices waiting for pairing approval, polled every 3s.
+// Mobile devices waiting for pairing approval, polled every 3s, and the
+// projects a paired one added that the person hasn't been told of.
 export default function usePairingRequests({ backendUrl, postJson, setError }) {
   const [pendingPairingDevices, setPendingPairingDevices] = useState([]);
+  const [phoneProjects, setPhoneProjects] = useState([]);
   const [pairingActionLoading, setPairingActionLoading] = useState({});
 
   const refreshPairingRequests = async (urlOverride) => {
@@ -17,7 +19,11 @@ export default function usePairingRequests({ backendUrl, postJson, setError }) {
       throw new Error(data.detail || `Pairing request fetch failed (${response.status})`);
     }
     const pending = Array.isArray(data.pending) ? data.pending : [];
-    setPendingPairingDevices(pending);
+    // The same list keeps its identity, so the poll redraws nothing.
+    setPendingPairingDevices((current) => (current.join() === pending.join() ? current : pending));
+    const added = Array.isArray(data.phoneProjects) ? data.phoneProjects : [];
+    const paths = (projects) => projects.map((project) => project.path).join("\n");
+    setPhoneProjects((current) => (paths(current) === paths(added) ? current : added));
     return pending;
   };
 
@@ -75,6 +81,7 @@ export default function usePairingRequests({ backendUrl, postJson, setError }) {
     handleRejectPairingDevice,
     pairingActionLoading,
     pendingPairingDevices,
+    phoneProjects,
     refreshPairingRequests,
   };
 }
