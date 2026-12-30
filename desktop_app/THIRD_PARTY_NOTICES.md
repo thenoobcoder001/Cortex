@@ -13,7 +13,7 @@ app as a whole is distributed under the terms of that licence. The text is in
 
 - Source of eSpeak NG: https://github.com/espeak-ng/espeak-ng
 - Source of phonemizer.js and how it is built: https://github.com/xenova/phonemizer.js
-- Source of Cortex: https://github.com/thenoobcoder001/Cortex
+- Source of Cortex: https://github.com/noobcoder79/Cortex
 
 It comes without any warranty.
 

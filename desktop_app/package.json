@@ -6,7 +6,7 @@
     "name": "noobcoder",
     "email": "44171588+thenoobcoder001@users.noreply.github.com"
   },
-  "homepage": "https://github.com/thenoobcoder001/Cortex",
+  "homepage": "https://github.com/noobcoder79/Cortex",
   "description": "Unified AI coding assistant desktop app",
   "main": "electron/main.js",
   "scripts": {
@@ -41,7 +41,7 @@
     ],
     "publish": {
       "provider": "github",
-      "owner": "thenoobcoder001",
+      "owner": "noobcoder79",
       "repo": "Cortex"
     },
     "win": {

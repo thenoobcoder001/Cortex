@@ -4,13 +4,13 @@
 
 ### Control every AI coding assistant from one desktop app
 
-[![Release](https://img.shields.io/github/v/release/thenoobcoder001/Cortex?style=flat-square&color=6C63FF&label=latest)](https://github.com/thenoobcoder001/Cortex/releases/latest)
-[![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-0d1117?style=flat-square&logo=windows&logoColor=white)](https://github.com/thenoobcoder001/Cortex/releases/latest)
+[![Release](https://img.shields.io/github/v/release/noobcoder79/Cortex?style=flat-square&color=6C63FF&label=latest)](https://github.com/noobcoder79/Cortex/releases/latest)
+[![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-0d1117?style=flat-square&logo=windows&logoColor=white)](https://github.com/noobcoder79/Cortex/releases/latest)
 [![License](https://img.shields.io/badge/license-MIT-0d1117?style=flat-square)](LICENSE)
 
 **Claude · Codex · Antigravity · Hermes** — one window, your code, all your AI tools.
 
-**⬇ Download** — [click here](https://thenoobcoder001.github.io/Cortex/) or go to [GitHub Releases](https://github.com/thenoobcoder001/Cortex/releases/latest)
+**⬇ Download** — [click here](https://noobcoder79.github.io/Cortex/) or go to [GitHub Releases](https://github.com/noobcoder79/Cortex/releases/latest)
 
 **📱 Mobile companion** — control Cortex from your phone via the Cortex relay
 
@@ -155,7 +155,7 @@ Code signing certificates are not yet purchased. Full source is available here f
 </tr>
 </table>
 
-Get the latest build from [**Releases →**](https://github.com/thenoobcoder001/Cortex/releases/latest)
+Get the latest build from [**Releases →**](https://github.com/noobcoder79/Cortex/releases/latest)
 
 ---
 
@@ -230,6 +230,6 @@ Cortex relay  (optional)
 
 Cortex's code is MIT. The installers also contain GPL-3.0 software (eSpeak NG): see [third-party notices](desktop_app/THIRD_PARTY_NOTICES.md).
 
-Made by [noobcoder](https://github.com/thenoobcoder001)
+Made by [noobcoder](https://github.com/noobcoder79)
 
 </div>
