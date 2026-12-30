@@ -1,0 +1,126 @@
+{"type":"system","subtype":"init","session_id":"s1"}
+{"type":"stream_event","session_id":"s1","parent_tool_use_id":null,"event":{"type":"message_start","message":{"id":"msg_011CiTdMKhmapT6QY6eqruH7"}}}
+{"type":"stream_event","session_id":"s1","parent_tool_use_id":null,"event":{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}}
+{"type":"stream_event","session_id":"s1","parent_tool_use_id":null,"event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"I'll read"}}}
+{"type":"stream_event","session_id":"s1","parent_tool_use_id":null,"event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":" README.md, prices.json"}}}
+{"type":"stream_event","session_id":"s1","parent_tool_use_id":null,"event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":","}}}
+{"type":"stream_event","session_id":"s1","parent_tool_use_id":null,"event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":" and tax.js,"}}}
+{"type":"stream_event","session_id":"s1","parent_tool_use_id":null,"event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":" then work out the ta"}}}
+{"type":"stream_event","session_id":"s1","parent_tool_use_id":null,"event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"xed price"}}}
+{"type":"stream_event","session_id":"s1","parent_tool_use_id":null,"event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":" of an apple.\n\nRe"}}}
+{"type":"stream_event","session_id":"s1","parent_tool_use_id":null,"event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"ading README.md first."}}}
+{"type":"assistant","session_id":"s1","parent_tool_use_id":null,"message":{"id":"msg_011CiTdMKhmapT6QY6eqruH7","model":"claude-haiku-5-5","role":"assistant","content":[{"type":"text","text":"I'll read README.md, prices.json, and tax.js, then work out the taxed price of an apple.\n\nReading README.md first."}]}}
+{"type":"stream_event","session_id":"s1","parent_tool_use_id":null,"event":{"type":"content_block_stop","index":0}}
+{"type":"stream_event","session_id":"s1","parent_tool_use_id":null,"event":{"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"toolu_01HCwXQPf79sxdtKoo2kYgaC","name":"Read","input":{},"caller":{"type":"direct"}}}}
+{"type":"stream_event","session_id":"s1","parent_tool_use_id":null,"event":{"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{"}}}
+{"type":"stream_event","session_id":"s1","parent_tool_use_id":null,"event":{"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{"}}}
+{"type":"stream_event","session_id":"s1","parent_tool_use_id":null,"event":{"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{"}}}
+{"type":"stream_event","session_id":"s1","parent_tool_use_id":null,"event":{"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{"}}}
+{"type":"stream_event","session_id":"s1","parent_tool_use_id":null,"event":{"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{"}}}
+{"type":"stream_event","session_id":"s1","parent_tool_use_id":null,"event":{"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{"}}}
+{"type":"stream_event","session_id":"s1","parent_tool_use_id":null,"event":{"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{"}}}
+{"type":"stream_event","session_id":"s1","parent_tool_use_id":null,"event":{"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{"}}}
+{"type":"stream_event","session_id":"s1","parent_tool_use_id":null,"event":{"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{"}}}
+{"type":"assistant","session_id":"s1","parent_tool_use_id":null,"message":{"id":"msg_011CiTdMKhmapT6QY6eqruH7","model":"claude-haiku-5-5","role":"assistant","content":[{"type":"tool_use","id":"toolu_01HCwXQPf79sxdtKoo2kYgaC","name":"Read","input":{"file_path":"C:\\repo\\README.md"},"caller":{"type":"direct"}}]}}
+{"type":"stream_event","session_id":"s1","parent_tool_use_id":null,"event":{"type":"content_block_stop","index":1}}
+{"type":"stream_event","session_id":"s1","parent_tool_use_id":null,"event":{"type":"message_delta","delta":{"stop_reason":"tool_use","stop_sequence":null,"stop_details":null,"container":null},"usage":{"input_tokens":2,"cache_creation_input_tokens":11872,"cache_read_input_tokens":20580,"output_tokens":138,"output_tokens_details":{"thinking_tokens":0},"iterations":[{"input_tokens":2,"output_tokens":138,"cache_read_input_tokens":20580,"cache_creation_input_tokens":11872,"cache_creation":{"ephemeral_5m_input_tokens":0,"ephemeral_1h_input_tokens":11872},"type":"message"}]},"context_management":{"applied_edits":[]}}}
+{"type":"stream_event","session_id":"s1","parent_tool_use_id":null,"event":{"type":"message_stop"}}
+{"type":"user","session_id":"s1","parent_tool_use_id":null,"message":{"role":"user","content":[{"tool_use_id":"toolu_01HCwXQPf79sxdtKoo2kYgaC","type":"tool_result","content":"1\t# Demo shop\n2\t\n3\tA tiny shop. Prices live in prices.json, tax in tax.js.\n4\t"}]}}
+{"type":"stream_event","session_id":"s1","parent_tool_use_id":null,"event":{"type":"message_start","message":{"id":"msg_011CiTdMQsaH9TJyewTY9Syk"}}}
+{"type":"stream_event","session_id":"s1","parent_tool_use_id":null,"event":{"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":"","signature":""}}}
+{"type":"stream_event","session_id":"s1","parent_tool_use_id":null,"event":{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"","estimated_tokens":50}}}
+{"type":"stream_event","session_id":"s1","parent_tool_use_id":null,"event":{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"","estimated_tokens":null}}}
+{"type":"stream_event","session_id":"s1","parent_tool_use_id":null,"event":{"type":"content_block_delta","index":0,"delta":{"type":"signature_delta","signature":""}}}
+{"type":"assistant","session_id":"s1","parent_tool_use_id":null,"message":{"id":"msg_011CiTdMQsaH9TJyewTY9Syk","model":"claude-haiku-5-5","role":"assistant","content":[{"type":"thinking","thinking":"","signature":""}]}}
+{"type":"stream_event","session_id":"s1","parent_tool_use_id":null,"event":{"type":"content_block_stop","index":0}}
+{"type":"stream_event","session_id":"s1","parent_tool_use_id":null,"event":{"type":"content_block_start","index":1,"content_block":{"type":"text","text":""}}}
+{"type":"stream_event","session_id":"s1","parent_tool_use_id":null,"event":{"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"Next"}}}
+{"type":"stream_event","session_id":"s1","parent_tool_use_id":null,"event":{"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" I'll read prices.json"}}}
+{"type":"stream_event","session_id":"s1","parent_tool_use_id":null,"event":{"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" for"}}}
+{"type":"stream_event","session_id":"s1","parent_tool_use_id":null,"event":{"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" the apple's"}}}
+{"type":"stream_event","session_id":"s1","parent_tool_use_id":null,"event":{"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" base"}}}
+{"type":"stream_event","session_id":"s1","parent_tool_use_id":null,"event":{"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" price."}}}
+{"type":"assistant","session_id":"s1","parent_tool_use_id":null,"message":{"id":"msg_011CiTdMQsaH9TJyewTY9Syk","model":"claude-haiku-5-5","role":"assistant","content":[{"type":"text","text":"Next I'll read prices.json for the apple's base price."}]}}
+{"type":"stream_event","session_id":"s1","parent_tool_use_id":null,"event":{"type":"content_block_stop","index":1}}
+{"type":"stream_event","session_id":"s1","parent_tool_use_id":null,"event":{"type":"content_block_start","index":2,"content_block":{"type":"tool_use","id":"toolu_01R9kG4BnQNSpiXfdt1yucmJ","name":"Read","input":{},"caller":{"type":"direct"}}}}
+{"type":"stream_event","session_id":"s1","parent_tool_use_id":null,"event":{"type":"content_block_delta","index":2,"delta":{"type":"input_json_delta","partial_json":"{"}}}
+{"type":"stream_event","session_id":"s1","parent_tool_use_id":null,"event":{"type":"content_block_delta","index":2,"delta":{"type":"input_json_delta","partial_json":"{"}}}
+{"type":"stream_event","session_id":"s1","parent_tool_use_id":null,"event":{"type":"content_block_delta","index":2,"delta":{"type":"input_json_delta","partial_json":"{"}}}
+{"type":"stream_event","session_id":"s1","parent_tool_use_id":null,"event":{"type":"content_block_delta","index":2,"delta":{"type":"input_json_delta","partial_json":"{"}}}
+{"type":"stream_event","session_id":"s1","parent_tool_use_id":null,"event":{"type":"content_block_delta","index":2,"delta":{"type":"input_json_delta","partial_json":"{"}}}
+{"type":"stream_event","session_id":"s1","parent_tool_use_id":null,"event":{"type":"content_block_delta","index":2,"delta":{"type":"input_json_delta","partial_json":"{"}}}
+{"type":"stream_event","session_id":"s1","parent_tool_use_id":null,"event":{"type":"content_block_delta","index":2,"delta":{"type":"input_json_delta","partial_json":"{"}}}
+{"type":"stream_event","session_id":"s1","parent_tool_use_id":null,"event":{"type":"content_block_delta","index":2,"delta":{"type":"input_json_delta","partial_json":"{"}}}
+{"type":"stream_event","session_id":"s1","parent_tool_use_id":null,"event":{"type":"content_block_delta","index":2,"delta":{"type":"input_json_delta","partial_json":"{"}}}
+{"type":"stream_event","session_id":"s1","parent_tool_use_id":null,"event":{"type":"content_block_delta","index":2,"delta":{"type":"input_json_delta","partial_json":"{"}}}
+{"type":"assistant","session_id":"s1","parent_tool_use_id":null,"message":{"id":"msg_011CiTdMQsaH9TJyewTY9Syk","model":"claude-haiku-5-5","role":"assistant","content":[{"type":"tool_use","id":"toolu_01R9kG4BnQNSpiXfdt1yucmJ","name":"Read","input":{"file_path":"C:\\repo\\prices.json"},"caller":{"type":"direct"}}]}}
+{"type":"stream_event","session_id":"s1","parent_tool_use_id":null,"event":{"type":"content_block_stop","index":2}}
+{"type":"stream_event","session_id":"s1","parent_tool_use_id":null,"event":{"type":"message_delta","delta":{"stop_reason":"tool_use","stop_sequence":null,"stop_details":null,"container":null},"usage":{"input_tokens":2,"cache_creation_input_tokens":4978,"cache_read_input_tokens":32452,"output_tokens":203,"output_tokens_details":{"thinking_tokens":87},"iterations":[{"input_tokens":2,"output_tokens":203,"cache_read_input_tokens":32452,"cache_creation_input_tokens":4978,"cache_creation":{"ephemeral_5m_input_tokens":0,"ephemeral_1h_input_tokens":4978},"type":"message"}]},"context_management":{"applied_edits":[]}}}
+{"type":"stream_event","session_id":"s1","parent_tool_use_id":null,"event":{"type":"message_stop"}}
+{"type":"user","session_id":"s1","parent_tool_use_id":null,"message":{"role":"user","content":[{"tool_use_id":"toolu_01R9kG4BnQNSpiXfdt1yucmJ","type":"tool_result","content":"1\t{\"apple\": 3, \"pear\": 4, \"plum\": 5}\n2\t"}]}}
+{"type":"stream_event","session_id":"s1","parent_tool_use_id":null,"event":{"type":"message_start","message":{"id":"msg_011CiTdMXThgerLH9EPe4XqP"}}}
+{"type":"stream_event","session_id":"s1","parent_tool_use_id":null,"event":{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}}
+{"type":"stream_event","session_id":"s1","parent_tool_use_id":null,"event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"I"}}}
+{"type":"stream_event","session_id":"s1","parent_tool_use_id":null,"event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"'ll read tax.js for"}}}
+{"type":"stream_event","session_id":"s1","parent_tool_use_id":null,"event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":" the tax rate."}}}
+{"type":"assistant","session_id":"s1","parent_tool_use_id":null,"message":{"id":"msg_011CiTdMXThgerLH9EPe4XqP","model":"claude-haiku-5-5","role":"assistant","content":[{"type":"text","text":"I'll read tax.js for the tax rate."}]}}
+{"type":"stream_event","session_id":"s1","parent_tool_use_id":null,"event":{"type":"content_block_stop","index":0}}
+{"type":"stream_event","session_id":"s1","parent_tool_use_id":null,"event":{"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"toolu_01LESU9TRRRpEap7NJQ1tPSt","name":"Read","input":{},"caller":{"type":"direct"}}}}
+{"type":"stream_event","session_id":"s1","parent_tool_use_id":null,"event":{"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{"}}}
+{"type":"stream_event","session_id":"s1","parent_tool_use_id":null,"event":{"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{"}}}
+{"type":"stream_event","session_id":"s1","parent_tool_use_id":null,"event":{"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{"}}}
+{"type":"stream_event","session_id":"s1","parent_tool_use_id":null,"event":{"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{"}}}
+{"type":"stream_event","session_id":"s1","parent_tool_use_id":null,"event":{"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{"}}}
+{"type":"stream_event","session_id":"s1","parent_tool_use_id":null,"event":{"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{"}}}
+{"type":"stream_event","session_id":"s1","parent_tool_use_id":null,"event":{"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{"}}}
+{"type":"stream_event","session_id":"s1","parent_tool_use_id":null,"event":{"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{"}}}
+{"type":"stream_event","session_id":"s1","parent_tool_use_id":null,"event":{"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{"}}}
+{"type":"stream_event","session_id":"s1","parent_tool_use_id":null,"event":{"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{"}}}
+{"type":"assistant","session_id":"s1","parent_tool_use_id":null,"message":{"id":"msg_011CiTdMXThgerLH9EPe4XqP","model":"claude-haiku-5-5","role":"assistant","content":[{"type":"tool_use","id":"toolu_01LESU9TRRRpEap7NJQ1tPSt","name":"Read","input":{"file_path":"C:\\repo\\tax.js"},"caller":{"type":"direct"}}]}}
+{"type":"stream_event","session_id":"s1","parent_tool_use_id":null,"event":{"type":"content_block_stop","index":1}}
+{"type":"stream_event","session_id":"s1","parent_tool_use_id":null,"event":{"type":"message_delta","delta":{"stop_reason":"tool_use","stop_sequence":null,"stop_details":null,"container":null},"usage":{"input_tokens":2,"cache_creation_input_tokens":259,"cache_read_input_tokens":37430,"output_tokens":113,"output_tokens_details":{"thinking_tokens":0},"iterations":[{"input_tokens":2,"output_tokens":113,"cache_read_input_tokens":37430,"cache_creation_input_tokens":259,"cache_creation":{"ephemeral_5m_input_tokens":0,"ephemeral_1h_input_tokens":259},"type":"message"}]},"context_management":{"applied_edits":[]}}}
+{"type":"stream_event","session_id":"s1","parent_tool_use_id":null,"event":{"type":"message_stop"}}
+{"type":"user","session_id":"s1","parent_tool_use_id":null,"message":{"role":"user","content":[{"tool_use_id":"toolu_01LESU9TRRRpEap7NJQ1tPSt","type":"tool_result","content":"1\texports.tax = (n) => Math.round(n * 0.2 * 100) / 100;\n2\t"}]}}
+{"type":"stream_event","session_id":"s1","parent_tool_use_id":null,"event":{"type":"message_start","message":{"id":"msg_011CiTdMc6zxHDjjS3uTRN16"}}}
+{"type":"stream_event","session_id":"s1","parent_tool_use_id":null,"event":{"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":"","signature":""}}}
+{"type":"stream_event","session_id":"s1","parent_tool_use_id":null,"event":{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"","estimated_tokens":50}}}
+{"type":"stream_event","session_id":"s1","parent_tool_use_id":null,"event":{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"","estimated_tokens":null}}}
+{"type":"stream_event","session_id":"s1","parent_tool_use_id":null,"event":{"type":"content_block_delta","index":0,"delta":{"type":"signature_delta","signature":""}}}
+{"type":"assistant","session_id":"s1","parent_tool_use_id":null,"message":{"id":"msg_011CiTdMc6zxHDjjS3uTRN16","model":"claude-haiku-5-5","role":"assistant","content":[{"type":"thinking","thinking":"","signature":""}]}}
+{"type":"stream_event","session_id":"s1","parent_tool_use_id":null,"event":{"type":"content_block_stop","index":0}}
+{"type":"stream_event","session_id":"s1","parent_tool_use_id":null,"event":{"type":"content_block_start","index":1,"content_block":{"type":"text","text":""}}}
+{"type":"stream_event","session_id":"s1","parent_tool_use_id":null,"event":{"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"An"}}}
+{"type":"stream_event","session_id":"s1","parent_tool_use_id":null,"event":{"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" apple costs **"}}}
+{"type":"stream_event","session_id":"s1","parent_tool_use_id":null,"event":{"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"$3.60** with tax"}}}
+{"type":"stream_event","session_id":"s1","parent_tool_use_id":null,"event":{"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"."}}}
+{"type":"stream_event","session_id":"s1","parent_tool_use_id":null,"event":{"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" pr"}}}
+{"type":"stream_event","session_id":"s1","parent_tool_use_id":null,"event":{"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ices.json l"}}}
+{"type":"stream_event","session_id":"s1","parent_tool_use_id":null,"event":{"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ists the apple at "}}}
+{"type":"stream_event","session_id":"s1","parent_tool_use_id":null,"event":{"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"3, and t"}}}
+{"type":"stream_event","session_id":"s1","parent_tool_use_id":null,"event":{"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ax.js comput"}}}
+{"type":"stream_event","session_id":"s1","parent_tool_use_id":null,"event":{"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"es "}}}
+{"type":"stream_event","session_id":"s1","parent_tool_use_id":null,"event":{"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"20% of that:"}}}
+{"type":"stream_event","session_id":"s1","parent_tool_use_id":null,"event":{"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" `"}}}
+{"type":"stream_event","session_id":"s1","parent_tool_use_id":null,"event":{"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"Math.round(3 * "}}}
+{"type":"stream_event","session_id":"s1","parent_tool_use_id":null,"event":{"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"0.2 * 100)"}}}
+{"type":"stream_event","session_id":"s1","parent_tool_use_id":null,"event":{"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" / 100 "}}}
+{"type":"stream_event","session_id":"s1","parent_tool_use_id":null,"event":{"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"= 0.6`."}}}
+{"type":"stream_event","session_id":"s1","parent_tool_use_id":null,"event":{"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"\n\nThe function returns only"}}}
+{"type":"stream_event","session_id":"s1","parent_tool_use_id":null,"event":{"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" the tax amount, not"}}}
+{"type":"stream_event","session_id":"s1","parent_tool_use_id":null,"event":{"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" the total"}}}
+{"type":"stream_event","session_id":"s1","parent_tool_use_id":null,"event":{"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":", so the"}}}
+{"type":"stream_event","session_id":"s1","parent_tool_use_id":null,"event":{"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" ta"}}}
+{"type":"stream_event","session_id":"s1","parent_tool_use_id":null,"event":{"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"xed price is 3 +"}}}
+{"type":"stream_event","session_id":"s1","parent_tool_use_id":null,"event":{"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" 0.6 = 3"}}}
+{"type":"stream_event","session_id":"s1","parent_tool_use_id":null,"event":{"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":".60. This assumes the"}}}
+{"type":"stream_event","session_id":"s1","parent_tool_use_id":null,"event":{"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" prices are p"}}}
+{"type":"stream_event","session_id":"s1","parent_tool_use_id":null,"event":{"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"re-tax and the currency"}}}
+{"type":"stream_event","session_id":"s1","parent_tool_use_id":null,"event":{"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" is dollars;"}}}
+{"type":"stream_event","session_id":"s1","parent_tool_use_id":null,"event":{"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" the files"}}}
+{"type":"stream_event","session_id":"s1","parent_tool_use_id":null,"event":{"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" don't say either"}}}
+{"type":"stream_event","session_id":"s1","parent_tool_use_id":null,"event":{"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"."}}}
+{"type":"assistant","session_id":"s1","parent_tool_use_id":null,"message":{"id":"msg_011CiTdMc6zxHDjjS3uTRN16","model":"claude-haiku-5-5","role":"assistant","content":[{"type":"text","text":"An apple costs **$3.60** with tax. prices.json lists the apple at 3, and tax.js computes 20% of that: `Math.round(3 * 0.2 * 100) / 100 = 0.6`.\n\nThe function returns only the tax amount, not the total, so the taxed price is 3 + 0.6 = 3.60. This assumes the prices are pre-tax and the currency is dollars; the files don't say either."}]}}
+{"type":"stream_event","session_id":"s1","parent_tool_use_id":null,"event":{"type":"content_block_stop","index":1}}
+{"type":"stream_event","session_id":"s1","parent_tool_use_id":null,"event":{"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null,"stop_details":null,"container":null},"usage":{"input_tokens":2,"cache_creation_input_tokens":177,"cache_read_input_tokens":37689,"output_tokens":236,"output_tokens_details":{"thinking_tokens":97},"iterations":[{"input_tokens":2,"output_tokens":236,"cache_read_input_tokens":37689,"cache_creation_input_tokens":177,"cache_creation":{"ephemeral_5m_input_tokens":0,"ephemeral_1h_input_tokens":177},"type":"message"}]},"context_management":{"applied_edits":[]}}}
+{"type":"stream_event","session_id":"s1","parent_tool_use_id":null,"event":{"type":"message_stop"}}
+{"type":"result","subtype":"success","session_id":"s1","is_error":false,"result":"An apple costs **$3.60** with tax. prices.json lists the apple at 3, and tax.js computes 20% of that: `Math.round(3 * 0.2 * 100) / 100 = 0.6`.\n\nThe function returns only the tax amount, not the total, so the taxed price is 3 + 0.6 = 3.60. This assumes the prices are pre-tax and the currency is dollars; the files don't say either."}

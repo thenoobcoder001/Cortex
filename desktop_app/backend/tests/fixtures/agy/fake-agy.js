@@ -7,8 +7,8 @@
 //   { staleIds: ["..."] }   --conversation ids agy "doesn't know"
 // Every call is appended to calls.jsonl ({ args, stdin }).
 //
-// Like agy 1.4.12 it: answers `models` and `-p /hooks`; for a turn reads one
-// NDJSON user message from stdin; applies --settings deny rules; and runs the
+// Like agy 1.4.12 it: answers `models` and `-p /hooks`; for a turn reads NDJSON
+// user messages from stdin until it is closed, one result for each; applies --settings deny rules; and runs the
 // PreToolUse hook found in an --add-dir workspace through `cmd /c` (Windows)
 // or `sh -c`, expanding CORTEX_AGY_HOOK from its environment.
 
@@ -18,7 +18,11 @@ const { spawnSync } = require("node:child_process");
 
 const args = process.argv.slice(2);
 const control = JSON.parse(fs.readFileSync(path.join(__dirname, "control.json"), "utf8"));
-const out = (event) => process.stdout.write(`${JSON.stringify(event)}\n`);
+let answered = false;
+const out = (event) => {
+  answered ||= event.event === "result";
+  process.stdout.write(`${JSON.stringify(event)}\n`);
+};
 const flag = (name) => {
   const index = args.indexOf(name);
   return index >= 0 ? args[index + 1] : undefined;
@@ -75,7 +79,9 @@ function main(stdin) {
   }
 
   if (control.scenario === "fixture") {
-    process.stdout.write(fs.readFileSync(control.fixture, "utf8"));
+    const recorded = fs.readFileSync(control.fixture, "utf8");
+    answered = recorded.includes('"event":"result"');
+    process.stdout.write(recorded);
     if (control.stderr) process.stderr.write(control.stderr);
     process.exitCode = control.exitCode || 0;
     return;
@@ -111,6 +117,14 @@ if (args[0] === "models" || flag("-p") === "/hooks") {
   main(stdin);
 } else {
   process.stdin.setEncoding("utf8");
-  process.stdin.on("data", (chunk) => { stdin += chunk; });
-  process.stdin.on("end", () => main(stdin));
+  process.stdin.on("data", (chunk) => {
+    stdin += chunk;
+    for (let end = stdin.indexOf("\n"); end >= 0; end = stdin.indexOf("\n")) {
+      const line = stdin.slice(0, end);
+      stdin = stdin.slice(end + 1);
+      main(line);
+      // Without a result it failed, and agy exits instead of reading on.
+      if (!answered) process.stdin.destroy();
+    }
+  });
 }
